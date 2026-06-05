@@ -78,7 +78,68 @@ h1 {
 }
 
 .panel h2 {
+  margin-bottom: 0;
   font-size: 18px;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.status {
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.status.ok {
+  background: #e4efe9;
+  color: #155c54;
+}
+
+.status.warn {
+  background: #fff0e8;
+  color: #9a3f28;
+}
+
+.input-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.file-button,
+.secondary-button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 13px;
+  font: inherit;
+  font-weight: 700;
+}
+
+.file-button {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.file-button input {
+  display: none;
+}
+
+.secondary-button {
+  background: #e8eceb;
+  color: var(--ink);
+  cursor: pointer;
 }
 
 textarea {
@@ -89,6 +150,50 @@ textarea {
   padding: 14px;
   line-height: 1.6;
   font: inherit;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.metrics div {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  background: #fbfbfa;
+}
+
+.metrics strong,
+.metrics span {
+  display: block;
+}
+
+.metrics strong {
+  margin-bottom: 4px;
+  color: var(--accent);
+  font-size: 20px;
+}
+
+.metrics span,
+.chapter-card span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.message {
+  margin: 12px 0 0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+.message.error {
+  border: 1px solid #e5b4a4;
+  background: #fff0e8;
+  color: #9a3f28;
 }
 
 .placeholder {
@@ -107,6 +212,33 @@ textarea {
   color: var(--ink);
 }
 
+.chapter-list {
+  display: grid;
+  gap: 10px;
+  max-height: 520px;
+  overflow: auto;
+}
+
+.chapter-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px;
+  background: #fbfbfa;
+}
+
+.chapter-card div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chapter-card p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
 @media (max-width: 760px) {
   h1 {
     font-size: 30px;
@@ -116,5 +248,9 @@ textarea {
     grid-template-columns: 1fr;
     padding-left: 14px;
     padding-right: 14px;
+  }
+
+  .metrics {
+    grid-template-columns: 1fr;
   }
 }
