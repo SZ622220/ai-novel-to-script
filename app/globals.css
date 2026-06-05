@@ -69,6 +69,10 @@ h1 {
   padding: 24px 28px;
 }
 
+.workspace.wide {
+  max-width: 1440px;
+}
+
 .panel {
   min-width: 0;
   border: 1px solid var(--line);
@@ -115,7 +119,8 @@ h1 {
 }
 
 .file-button,
-.secondary-button {
+.secondary-button,
+.primary-button {
   min-height: 38px;
   border: 0;
   border-radius: 6px;
@@ -142,6 +147,22 @@ h1 {
   cursor: pointer;
 }
 
+.primary-button {
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.secondary-button:disabled,
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
+.input-actions.compact {
+  margin-bottom: 0;
+}
+
 textarea {
   width: 100%;
   resize: vertical;
@@ -150,6 +171,12 @@ textarea {
   padding: 14px;
   line-height: 1.6;
   font: inherit;
+}
+
+.yaml-editor {
+  min-height: 440px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
 }
 
 .metrics {
@@ -196,6 +223,10 @@ textarea {
   color: #9a3f28;
 }
 
+.message.whitespace {
+  white-space: pre-wrap;
+}
+
 .placeholder {
   min-height: 260px;
   display: grid;
@@ -237,6 +268,96 @@ textarea {
   margin: 8px 0 0;
   color: var(--muted);
   line-height: 1.6;
+}
+
+.output-panel {
+  min-height: 560px;
+}
+
+.screenplay-preview {
+  display: grid;
+  gap: 14px;
+}
+
+.screenplay-preview h3 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.logline {
+  margin: 0;
+  color: #315f8b;
+  line-height: 1.6;
+}
+
+.act {
+  display: grid;
+  gap: 10px;
+}
+
+.act-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+.act-title strong {
+  color: var(--accent);
+}
+
+.act-title span,
+.scene-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.scene-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fbfbfa;
+  padding: 12px;
+}
+
+.scene-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.scene-heading span {
+  border-radius: 4px;
+  background: #edf3f6;
+  color: #315f8b;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scene-card p {
+  margin-bottom: 8px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.beat-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.beat {
+  display: grid;
+  gap: 3px;
+  line-height: 1.5;
+}
+
+.beat small {
+  color: #9a6b1f;
+  font-weight: 700;
 }
 
 @media (max-width: 760px) {
