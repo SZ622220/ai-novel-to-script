@@ -2,7 +2,7 @@
 
 这是一个面向小说作者的 AI 辅助剧本创作工具。项目目标是将 3 个章节以上的小说文本转换为结构化 YAML 剧本初稿，让作者可以快速获得可编辑、可继续打磨的剧本基础。
 
-当前已完成项目初始化、基础页面布局、小说输入、TXT 上传、章节拆分、3 章校验、剧本 YAML Schema 文档和 TypeScript 类型定义。后续会继续拆分 AI API 接入、校验逻辑、编辑预览和测试等功能。
+当前已完成项目初始化、基础页面布局、小说输入、TXT 上传、章节拆分、3 章校验、剧本 YAML Schema 文档、TypeScript 类型定义、AI 转换接口和提示词模板。后续会继续拆分 YAML 校验、编辑预览和测试等功能。
 
 ## 当前功能
 
@@ -14,6 +14,9 @@
 - 校验小说文本至少包含 3 个有效章节。
 - 新增剧本 YAML Schema 文档。
 - 新增剧本结构 TypeScript 类型定义。
+- 新增 `/api/convert` 服务端接口。
+- 支持通过 OpenAI 或 DeepSeek API 生成 YAML 剧本初稿。
+- 新增小说转剧本中文提示词模板。
 - 预留后续 YAML 剧本输出区域。
 - 补充项目运行说明、第三方依赖和原创功能说明。
 
@@ -25,8 +28,10 @@
 - React：用于构建前端交互界面。
 - TypeScript：用于类型约束和开发维护。
 - Node.js / npm：用于本地运行、依赖安装和脚本执行。
+- OpenAI Responses API：用于可选的剧本生成模型调用。
+- DeepSeek Chat Completions API：用于可选的剧本生成模型调用。
 
-当前 PR 还没有接入 AI API、YAML 解析库或测试框架；这些会在后续独立 PR 中加入，并在 README 中继续补充说明。
+当前还没有接入 YAML 解析库或测试框架；这些会在后续独立 PR 中加入，并在 README 中继续补充说明。
 
 ## 原创功能部分
 
@@ -39,9 +44,12 @@
 - 面向后续剧本转换流程的页面结构预留。
 - 剧本 YAML Schema 的字段设计、校验规则和设计原因说明。
 - 剧本、幕、场景、人物和节拍的 TypeScript 类型定义。
+- AI 供应商配置读取、OpenAI / DeepSeek 调用封装。
+- 面向小说转剧本任务的中文提示词模板。
+- `/api/convert` 请求解析、章节校验和 AI 调用流程。
 - README 中的项目说明、运行方式和开发阶段说明。
 
-后续原创功能会继续拆分实现，包括中文改编提示词、AI 供应商调用、YAML 校验、编辑下载和分场预览。
+后续原创功能会继续拆分实现，包括 YAML 校验、编辑下载和分场预览。
 
 ## YAML Schema
 
@@ -67,6 +75,22 @@ npm run dev
 http://localhost:3000
 ```
 
+配置 AI API：
+
+```env
+AI_PROVIDER=openai
+OPENAI_API_KEY=your_openai_api_key_here
+OPENAI_MODEL=gpt-4.1-mini
+```
+
+也可以切换为 DeepSeek：
+
+```env
+AI_PROVIDER=deepseek
+DEEPSEEK_API_KEY=your_deepseek_api_key_here
+DEEPSEEK_MODEL=deepseek-chat
+```
+
 类型检查：
 
 ```bash
@@ -81,7 +105,6 @@ npm run build
 
 ## 后续开发计划
 
-- PR 4：实现 `/api/convert`，接入 AI API，并加入提示词模板。
 - PR 5：实现 YAML 解析校验、错误处理与重试提示。
 - PR 6：实现 YAML 编辑器、分场预览、复制和下载功能。
 - PR 7：补充测试、演示样例、README 完整依赖与使用说明。
