@@ -67,6 +67,14 @@ describe("validateScreenplayDocument", () => {
     expect(validateScreenplayDocument(validDocument).ok).toBe(true);
   });
 
+  it("accepts a single chapter screenplay draft", () => {
+    const singleChapter = structuredClone(validDocument);
+    singleChapter.source.chapter_count = 1;
+    singleChapter.source.chapters = [{ id: "chapter-1", title: "第一章" }];
+
+    expect(validateScreenplayDocument(singleChapter).ok).toBe(true);
+  });
+
   it("rejects invalid beat types", () => {
     const invalid = structuredClone(validDocument);
     invalid.screenplay.acts[0].scenes[0].beats[0].type = "monologue" as never;
