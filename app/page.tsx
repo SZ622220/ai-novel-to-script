@@ -241,7 +241,7 @@ export default function Home() {
   async function convertToYamlStreaming() {
     setIsConverting(true);
     setConvertError("");
-    setBatchStatus("正在接收模型流式输出，YAML 会实时写入编辑器。");
+    setBatchStatus("正在生成剧本 YAML，模型输出会实时写入编辑器。");
     setYamlText("");
     setCopyLabel("复制 YAML");
 
@@ -267,7 +267,7 @@ export default function Home() {
         return;
       }
 
-      setBatchStatus("流式生成完成，可继续编辑 YAML 或查看分场预览。");
+      setBatchStatus("生成完成，可继续编辑 YAML 或查看分场预览。");
     } catch (error) {
       setConvertError(error instanceof Error ? error.message : "流式转换请求失败。");
     } finally {
@@ -279,7 +279,7 @@ export default function Home() {
     const batches = createChapterBatches(chapters);
 
     if (batches.length <= 1) {
-      await convertToYaml();
+      await convertToYamlStreaming();
       return;
     }
 
@@ -293,7 +293,7 @@ export default function Home() {
 
     try {
       for (const batch of batches) {
-        setBatchStatus(`正在生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}`);
+        setBatchStatus(`正在分批生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}。适合章节很多、一次生成容易超时的文本。`);
 
         const response = await fetch("/api/convert", {
           method: "POST",
@@ -384,16 +384,8 @@ export default function Home() {
             <button className="secondary-button" type="button" onClick={() => setText(SAMPLE_TEXT)}>
               使用示例
             </button>
-            <button className="primary-button" type="button" onClick={convertToYaml} disabled={Boolean(validationMessage) || isConverting}>
+            <button className="primary-button" type="button" onClick={convertToYamlStreaming} disabled={Boolean(validationMessage) || isConverting}>
               {isConverting ? "生成中..." : "生成剧本 YAML"}
-            </button>
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={convertToYamlStreaming}
-              disabled={Boolean(validationMessage) || isConverting}
-            >
-              流式生成
             </button>
             <button
               className="secondary-button"
@@ -401,7 +393,7 @@ export default function Home() {
               onClick={convertBatchToYaml}
               disabled={Boolean(validationMessage) || isConverting}
             >
-              分批生成
+              长文本分批生成
             </button>
           </div>
 
