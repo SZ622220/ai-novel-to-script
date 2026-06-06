@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { getChapterValidationMessage, splitNovelIntoChapters } from "@/lib/chapters";
-import type { ScreenplayDocument } from "@/lib/types";
-import { parseScreenplayYaml } from "@/lib/yaml";
+import type { HeadingTime, ScreenplayDocument } from "@/lib/types";
+import { parseScreenplayYaml, stringifyScreenplayYaml } from "@/lib/yaml";
 
 const SAMPLE_TEXT = `第一章 雨夜来信
 雨点敲在旧书店的玻璃上。林澈在关门前收到一封没有署名的信，信里只有一句话：明晚九点，去老码头。
@@ -124,7 +124,27 @@ function getPreviewYaml(text: string) {
   return docs[docs.length - 1] ?? "";
 }
 
-function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }) {
+function replacePreviewYaml(text: string, nextYaml: string) {
+  const docs = text
+    .split(/\n---\n/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  if (docs.length === 0) {
+    return nextYaml;
+  }
+
+  docs[docs.length - 1] = nextYaml.trim();
+  return docs.join("\n---\n");
+}
+
+function ScreenplayPreview({
+  document,
+  onDocumentChange
+}: {
+  document: ScreenplayDocument | null;
+  onDocumentChange: (document: ScreenplayDocument) => void;
+}) {
   if (!document) {
     return (
       <div className="placeholder">
@@ -134,13 +154,28 @@ function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }
     );
   }
 
-  const characterNameById = new Map(document.characters.map((character) => [character.id, character.name]));
+  const currentDocument = document;
+  const characterNameById = new Map(currentDocument.characters.map((character) => [character.id, character.name]));
+  const timeOptions: HeadingTime[] = ["DAY", "NIGHT", "DAWN", "DUSK", "UNKNOWN"];
+
+  function updateScene(actId: string, sceneId: string, update: (scene: ScreenplayDocument["screenplay"]["acts"][number]["scenes"][number]) => void) {
+    const nextDocument = structuredClone(currentDocument);
+    const act = nextDocument.screenplay.acts.find((item) => item.id === actId);
+    const scene = act?.scenes.find((item) => item.id === sceneId);
+
+    if (!scene) {
+      return;
+    }
+
+    update(scene);
+    onDocumentChange(nextDocument);
+  }
 
   return (
     <div className="screenplay-preview">
-      <h3>{document.title}</h3>
-      <p className="logline">{document.logline}</p>
-      {document.screenplay.acts.map((act) => (
+      <h3>{currentDocument.title}</h3>
+      <p className="logline">{currentDocument.logline}</p>
+      {currentDocument.screenplay.acts.map((act) => (
         <section className="act" key={act.id}>
           <div className="act-title">
             <strong>{act.title}</strong>
@@ -148,11 +183,60 @@ function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }
           </div>
           {act.scenes.map((scene) => (
             <article className="scene-card" key={scene.id}>
-              <div className="scene-heading">
-                <strong>{scene.heading.interior ? "内景" : "外景"} · {scene.heading.location}</strong>
-                <span>{scene.heading.time}</span>
+              <div className="scene-form-grid">
+                <label>
+                  <span>地点</span>
+                  <input
+                    value={scene.heading.location}
+                    onChange={(event) =>
+                      updateScene(act.id, scene.id, (draftScene) => {
+                        draftScene.heading.location = event.target.value;
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>时间</span>
+                  <select
+                    value={scene.heading.time}
+                    onChange={(event) =>
+                      updateScene(act.id, scene.id, (draftScene) => {
+                        draftScene.heading.time = event.target.value as HeadingTime;
+                      })
+                    }
+                  >
+                    {timeOptions.map((time) => (
+                      <option key={time} value={time}>
+                        {time}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="checkbox-field">
+                  <input
+                    checked={scene.heading.interior}
+                    type="checkbox"
+                    onChange={(event) =>
+                      updateScene(act.id, scene.id, (draftScene) => {
+                        draftScene.heading.interior = event.target.checked;
+                      })
+                    }
+                  />
+                  <span>内景</span>
+                </label>
               </div>
-              <p>{scene.summary}</p>
+              <label className="wide-field">
+                <span>本场摘要</span>
+                <textarea
+                  value={scene.summary}
+                  onChange={(event) =>
+                    updateScene(act.id, scene.id, (draftScene) => {
+                      draftScene.summary = event.target.value;
+                    })
+                  }
+                  rows={3}
+                />
+              </label>
               <div className="scene-meta">来源章节：{scene.source_chapter_ids.join(", ")}</div>
               <div className="beat-list">
                 {scene.beats.map((beat, index) => (
@@ -161,7 +245,15 @@ function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }
                       {beatLabel(beat.type)}
                       {beat.character ? ` · ${characterNameById.get(beat.character) ?? beat.character}` : ""}
                     </small>
-                    <span>{beat.text}</span>
+                    <textarea
+                      value={beat.text}
+                      onChange={(event) =>
+                        updateScene(act.id, scene.id, (draftScene) => {
+                          draftScene.beats[index].text = event.target.value;
+                        })
+                      }
+                      rows={beat.type === "dialogue" ? 2 : 3}
+                    />
                   </div>
                 ))}
               </div>
@@ -341,6 +433,10 @@ export default function Home() {
     window.setTimeout(() => setCopyLabel("复制 YAML"), 1600);
   }
 
+  function updateYamlFromPreview(document: ScreenplayDocument) {
+    setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document)));
+  }
+
   function downloadYaml() {
     const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -473,7 +569,7 @@ export default function Home() {
 
         <div className="panel output-panel">
           <h2>分场预览</h2>
-          <ScreenplayPreview document={previewDocument} />
+          <ScreenplayPreview document={previewDocument} onDocumentChange={updateYamlFromPreview} />
         </div>
       </section>
     </main>
