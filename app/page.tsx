@@ -54,6 +54,34 @@ function parseConvertResponse(text: string): ConvertResponse {
   }
 }
 
+async function readStreamedYaml(response: Response, onUpdate: (text: string) => void) {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("服务端没有返回可读取的流式内容。");
+  }
+
+  const decoder = new TextDecoder();
+  let fullText = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    fullText += decoder.decode(value, { stream: true });
+    onUpdate(fullText);
+  }
+
+  const tail = decoder.decode();
+  if (tail) {
+    fullText += tail;
+    onUpdate(fullText);
+  }
+
+  return fullText;
+}
+
 function createChapterBatches(chapters: ReturnType<typeof splitNovelIntoChapters>, batchSize = 3): ChapterBatch[] {
   const batches: ChapterBatch[] = [];
 
@@ -207,6 +235,43 @@ export default function Home() {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
     } finally {
       setIsConverting(false);
+  }
+}
+
+  async function convertToYamlStreaming() {
+    setIsConverting(true);
+    setConvertError("");
+    setBatchStatus("正在生成剧本 YAML，模型输出会实时写入编辑器。");
+    setYamlText("");
+    setCopyLabel("复制 YAML");
+
+    try {
+      const response = await fetch("/api/convert/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ text })
+      });
+
+      if (!response.ok) {
+        const data = parseConvertResponse(await response.text());
+        const detailText = data.detail ? `\n${data.detail}` : "";
+        setConvertError(`${data.error ?? "流式转换失败。"}${detailText}`);
+        return;
+      }
+
+      const streamedYaml = await readStreamedYaml(response, setYamlText);
+      if (!streamedYaml.trim()) {
+        setConvertError("模型没有返回可用 YAML 文本，请重试。");
+        return;
+      }
+
+      setBatchStatus("生成完成，可继续编辑 YAML 或查看分场预览。");
+    } catch (error) {
+      setConvertError(error instanceof Error ? error.message : "流式转换请求失败。");
+    } finally {
+      setIsConverting(false);
     }
   }
 
@@ -214,7 +279,7 @@ export default function Home() {
     const batches = createChapterBatches(chapters);
 
     if (batches.length <= 1) {
-      await convertToYaml();
+      await convertToYamlStreaming();
       return;
     }
 
@@ -228,7 +293,7 @@ export default function Home() {
 
     try {
       for (const batch of batches) {
-        setBatchStatus(`正在生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}`);
+        setBatchStatus(`正在分批生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}。适合章节很多、一次生成容易超时的文本。`);
 
         const response = await fetch("/api/convert", {
           method: "POST",
@@ -319,7 +384,7 @@ export default function Home() {
             <button className="secondary-button" type="button" onClick={() => setText(SAMPLE_TEXT)}>
               使用示例
             </button>
-            <button className="primary-button" type="button" onClick={convertToYaml} disabled={Boolean(validationMessage) || isConverting}>
+            <button className="primary-button" type="button" onClick={convertToYamlStreaming} disabled={Boolean(validationMessage) || isConverting}>
               {isConverting ? "生成中..." : "生成剧本 YAML"}
             </button>
             <button
@@ -328,7 +393,7 @@ export default function Home() {
               onClick={convertBatchToYaml}
               disabled={Boolean(validationMessage) || isConverting}
             >
-              分批生成
+              长文本分批生成
             </button>
           </div>
 
@@ -403,7 +468,7 @@ export default function Home() {
             placeholder="生成后的 YAML 会出现在这里，也可以手动粘贴符合 Schema 的 YAML 进行预览。"
             rows={20}
           />
-          {yamlErrors.length > 0 ? <p className="message error whitespace">{yamlErrors.join("\n")}</p> : null}
+          {!isConverting && yamlErrors.length > 0 ? <p className="message error whitespace">{yamlErrors.join("\n")}</p> : null}
         </div>
 
         <div className="panel output-panel">
