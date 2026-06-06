@@ -42,6 +42,11 @@ export type GenerationResult =
       detail?: string;
     };
 
+export type GenerationContext = {
+  previousSummary?: string;
+  knownCharacters?: string;
+};
+
 function getProviderConfig(): ProviderConfig | { error: string } {
   const provider = (process.env.AI_PROVIDER ?? "openai").toLowerCase();
 
@@ -133,7 +138,10 @@ async function fetchWithTimeout(url: string, init: RequestInit) {
   }
 }
 
-export async function generateScreenplayYaml(chapters: Chapter[]): Promise<GenerationResult> {
+export async function generateScreenplayYaml(
+  chapters: Chapter[],
+  context?: GenerationContext
+): Promise<GenerationResult> {
   const config = getProviderConfig();
 
   if ("error" in config) {
@@ -144,7 +152,7 @@ export async function generateScreenplayYaml(chapters: Chapter[]): Promise<Gener
     };
   }
 
-  const prompt = buildConversionPrompt(chapters);
+  const prompt = buildConversionPrompt(chapters, context);
 
   if (config.name === "deepseek") {
     let response: Response;
