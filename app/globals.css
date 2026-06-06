@@ -154,7 +154,8 @@ h1 {
 }
 
 .secondary-button:disabled,
-.primary-button:disabled {
+.primary-button:disabled,
+.mini-button:disabled {
   cursor: not-allowed;
   opacity: 0.56;
 }
@@ -373,6 +374,28 @@ select {
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.field-heading,
+.beat small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-button {
+  min-height: 28px;
+  border: 1px solid #bad5d0;
+  border-radius: 6px;
+  background: #eef8f5;
+  color: #155c54;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .checkbox-field {
