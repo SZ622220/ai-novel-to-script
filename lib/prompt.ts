@@ -2,6 +2,11 @@ import type { Chapter } from "./chapters";
 
 const MAX_CHAPTER_CHARS = 4500;
 
+type ConversionContext = {
+  previousSummary?: string;
+  knownCharacters?: string;
+};
+
 function clipChapterContent(content: string) {
   if (content.length <= MAX_CHAPTER_CHARS) {
     return content;
@@ -10,7 +15,17 @@ function clipChapterContent(content: string) {
   return `${content.slice(0, MAX_CHAPTER_CHARS)}\n...[本章内容较长，已截断用于生成剧本初稿]`;
 }
 
-export function buildConversionPrompt(chapters: Chapter[]) {
+function buildContextSection(context?: ConversionContext) {
+  if (!context?.previousSummary && !context?.knownCharacters) {
+    return "";
+  }
+
+  return `\n连续改编上下文：\n${
+    context.previousSummary ? `- 前情提要：${context.previousSummary}\n` : ""
+  }${context.knownCharacters ? `- 已有人物：${context.knownCharacters}\n` : ""}`;
+}
+
+export function buildConversionPrompt(chapters: Chapter[], context?: ConversionContext) {
   const chapterText = chapters
     .map((chapter) => `## ${chapter.id} ${chapter.title}\n${clipChapterContent(chapter.content)}`)
     .join("\n\n");
@@ -68,6 +83,7 @@ notes:
 - heading.time 只能是 DAY、NIGHT、DAWN、DUSK、UNKNOWN。
 - heading.interior 必须是 true 或 false。
 - 输出必须是 YAML。
+${buildContextSection(context)}
 
 输入小说章节：
 

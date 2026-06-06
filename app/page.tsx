@@ -23,6 +23,11 @@ type ConvertResponse = {
   retryable?: boolean;
 };
 
+type ChapterBatch = {
+  index: number;
+  chapters: ReturnType<typeof splitNovelIntoChapters>;
+};
+
 function beatLabel(type: string) {
   return {
     action: "动作",
@@ -47,6 +52,48 @@ function parseConvertResponse(text: string): ConvertResponse {
       detail: text
     };
   }
+}
+
+function createChapterBatches(chapters: ReturnType<typeof splitNovelIntoChapters>, batchSize = 3): ChapterBatch[] {
+  const batches: ChapterBatch[] = [];
+
+  for (let index = 0; index < chapters.length; index += batchSize) {
+    batches.push({
+      index: batches.length + 1,
+      chapters: chapters.slice(index, index + batchSize)
+    });
+  }
+
+  const last = batches[batches.length - 1];
+  const previous = batches[batches.length - 2];
+  if (last && previous && last.chapters.length < 3) {
+    previous.chapters = [...previous.chapters, ...last.chapters];
+    batches.pop();
+  }
+
+  return batches;
+}
+
+function formatBatchText(chapters: ReturnType<typeof splitNovelIntoChapters>) {
+  return chapters.map((chapter) => `${chapter.title}\n${chapter.content}`).join("\n\n");
+}
+
+function buildContextFromDocument(document: ScreenplayDocument) {
+  return {
+    previousSummary: `${document.logline} ${document.notes.adaptation_strategy}`,
+    knownCharacters: document.characters
+      .map((character) => `${character.id}:${character.name}(${character.role})-${character.description}`)
+      .join("; ")
+  };
+}
+
+function getPreviewYaml(text: string) {
+  const docs = text
+    .split(/\n---\n/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  return docs[docs.length - 1] ?? "";
 }
 
 function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }) {
@@ -104,11 +151,13 @@ export default function Home() {
   const [yamlText, setYamlText] = useState("");
   const [convertError, setConvertError] = useState("");
   const [isConverting, setIsConverting] = useState(false);
+  const [batchStatus, setBatchStatus] = useState("");
   const [copyLabel, setCopyLabel] = useState("复制 YAML");
 
   const chapters = useMemo(() => splitNovelIntoChapters(text), [text]);
   const validationMessage = getChapterValidationMessage(chapters);
-  const parsedYaml = useMemo(() => (yamlText.trim() ? parseScreenplayYaml(yamlText) : null), [yamlText]);
+  const previewYaml = useMemo(() => getPreviewYaml(yamlText), [yamlText]);
+  const parsedYaml = useMemo(() => (previewYaml.trim() ? parseScreenplayYaml(previewYaml) : null), [previewYaml]);
   const previewDocument = parsedYaml?.ok ? parsedYaml.data : null;
   const yamlErrors = parsedYaml && !parsedYaml.ok ? parsedYaml.errors : [];
 
@@ -129,6 +178,7 @@ export default function Home() {
   async function convertToYaml() {
     setIsConverting(true);
     setConvertError("");
+    setBatchStatus("");
     setCopyLabel("复制 YAML");
 
     try {
@@ -155,6 +205,66 @@ export default function Home() {
       setYamlText(data.yaml ?? "");
     } catch (error) {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
+    } finally {
+      setIsConverting(false);
+    }
+  }
+
+  async function convertBatchToYaml() {
+    const batches = createChapterBatches(chapters);
+
+    if (batches.length <= 1) {
+      await convertToYaml();
+      return;
+    }
+
+    setIsConverting(true);
+    setConvertError("");
+    setYamlText("");
+    setCopyLabel("复制 YAML");
+
+    const yamlParts: string[] = [];
+    let context: ReturnType<typeof buildContextFromDocument> | undefined;
+
+    try {
+      for (const batch of batches) {
+        setBatchStatus(`正在生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}`);
+
+        const response = await fetch("/api/convert", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            text: formatBatchText(batch.chapters),
+            previousSummary: context?.previousSummary,
+            knownCharacters: context?.knownCharacters
+          })
+        });
+        const data = parseConvertResponse(await response.text());
+
+        if (!response.ok || !data.yaml) {
+          const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
+          const retryHint = data.retryable ? "\n可以重试，或缩短当前批次文本后再生成。" : "";
+          const detailText = data.detail ? `\n${data.detail}` : "";
+          setConvertError(`第 ${batch.index} 批生成失败：${data.error ?? "转换失败。"}${retryHint}${details}${detailText}`);
+          if (data.yaml) {
+            setYamlText([...yamlParts, data.yaml].join("\n---\n"));
+          }
+          return;
+        }
+
+        yamlParts.push(data.yaml);
+        setYamlText(yamlParts.join("\n---\n"));
+
+        if (data.document) {
+          context = buildContextFromDocument(data.document);
+        }
+      }
+
+      setBatchStatus(`已完成 ${batches.length} 个批次。分场预览显示最后一批，YAML 编辑器保留全部批次。`);
+    } catch (error) {
+      setConvertError(error instanceof Error ? error.message : "分批转换请求失败。");
     } finally {
       setIsConverting(false);
     }
@@ -212,6 +322,14 @@ export default function Home() {
             <button className="primary-button" type="button" onClick={convertToYaml} disabled={Boolean(validationMessage) || isConverting}>
               {isConverting ? "生成中..." : "生成剧本 YAML"}
             </button>
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={convertBatchToYaml}
+              disabled={Boolean(validationMessage) || isConverting}
+            >
+              分批生成
+            </button>
           </div>
 
           <textarea
@@ -239,6 +357,7 @@ export default function Home() {
 
           {fileError ? <p className="message error">{fileError}</p> : null}
           {validationMessage ? <p className="message error">{validationMessage}</p> : null}
+          {batchStatus ? <p className="message info">{batchStatus}</p> : null}
           {convertError ? <p className="message error whitespace">{convertError}</p> : null}
         </div>
 

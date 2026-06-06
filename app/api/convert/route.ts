@@ -5,6 +5,8 @@ import { parseScreenplayYaml } from "@/lib/yaml";
 
 type ConvertRequest = {
   text?: string;
+  previousSummary?: string;
+  knownCharacters?: string;
 };
 
 export async function POST(request: Request) {
@@ -24,7 +26,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: validationMessage, chapters }, { status: 400 });
   }
 
-  const generation = await generateScreenplayYaml(chapters);
+  const generation = await generateScreenplayYaml(chapters, {
+    previousSummary: body.previousSummary,
+    knownCharacters: body.knownCharacters
+  });
 
   if (!generation.ok) {
     return NextResponse.json(

@@ -223,6 +223,12 @@ textarea {
   color: #9a3f28;
 }
 
+.message.info {
+  border: 1px solid #bad5d0;
+  background: #eef8f5;
+  color: #155c54;
+}
+
 .message.whitespace {
   white-space: pre-wrap;
 }
