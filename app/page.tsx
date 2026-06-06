@@ -54,6 +54,34 @@ function parseConvertResponse(text: string): ConvertResponse {
   }
 }
 
+async function readStreamedYaml(response: Response, onUpdate: (text: string) => void) {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error("服务端没有返回可读取的流式内容。");
+  }
+
+  const decoder = new TextDecoder();
+  let fullText = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    fullText += decoder.decode(value, { stream: true });
+    onUpdate(fullText);
+  }
+
+  const tail = decoder.decode();
+  if (tail) {
+    fullText += tail;
+    onUpdate(fullText);
+  }
+
+  return fullText;
+}
+
 function createChapterBatches(chapters: ReturnType<typeof splitNovelIntoChapters>, batchSize = 3): ChapterBatch[] {
   const batches: ChapterBatch[] = [];
 
@@ -207,6 +235,43 @@ export default function Home() {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
     } finally {
       setIsConverting(false);
+  }
+}
+
+  async function convertToYamlStreaming() {
+    setIsConverting(true);
+    setConvertError("");
+    setBatchStatus("正在接收模型流式输出，YAML 会实时写入编辑器。");
+    setYamlText("");
+    setCopyLabel("复制 YAML");
+
+    try {
+      const response = await fetch("/api/convert/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ text })
+      });
+
+      if (!response.ok) {
+        const data = parseConvertResponse(await response.text());
+        const detailText = data.detail ? `\n${data.detail}` : "";
+        setConvertError(`${data.error ?? "流式转换失败。"}${detailText}`);
+        return;
+      }
+
+      const streamedYaml = await readStreamedYaml(response, setYamlText);
+      if (!streamedYaml.trim()) {
+        setConvertError("模型没有返回可用 YAML 文本，请重试。");
+        return;
+      }
+
+      setBatchStatus("流式生成完成，可继续编辑 YAML 或查看分场预览。");
+    } catch (error) {
+      setConvertError(error instanceof Error ? error.message : "流式转换请求失败。");
+    } finally {
+      setIsConverting(false);
     }
   }
 
@@ -325,6 +390,14 @@ export default function Home() {
             <button
               className="secondary-button"
               type="button"
+              onClick={convertToYamlStreaming}
+              disabled={Boolean(validationMessage) || isConverting}
+            >
+              流式生成
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
               onClick={convertBatchToYaml}
               disabled={Boolean(validationMessage) || isConverting}
             >
@@ -403,7 +476,7 @@ export default function Home() {
             placeholder="生成后的 YAML 会出现在这里，也可以手动粘贴符合 Schema 的 YAML 进行预览。"
             rows={20}
           />
-          {yamlErrors.length > 0 ? <p className="message error whitespace">{yamlErrors.join("\n")}</p> : null}
+          {!isConverting && yamlErrors.length > 0 ? <p className="message error whitespace">{yamlErrors.join("\n")}</p> : null}
         </div>
 
         <div className="panel output-panel">

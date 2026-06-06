@@ -23,6 +23,9 @@ type ChatCompletionPayload = {
     message?: {
       content?: string;
     };
+    delta?: {
+      content?: string;
+    };
   }>;
 };
 
@@ -46,6 +49,20 @@ export type GenerationContext = {
   previousSummary?: string;
   knownCharacters?: string;
 };
+
+export type StreamGenerationResult =
+  | {
+      ok: true;
+      provider: ProviderName;
+      model: string;
+      stream: ReadableStream<Uint8Array>;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      detail?: string;
+    };
 
 function getProviderConfig(): ProviderConfig | { error: string } {
   const provider = (process.env.AI_PROVIDER ?? "openai").toLowerCase();
@@ -136,6 +153,72 @@ async function fetchWithTimeout(url: string, init: RequestInit) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function extractStreamText(payload: OpenAIResponsesPayload & ChatCompletionPayload & { delta?: string }) {
+  if (typeof payload.delta === "string") {
+    return payload.delta;
+  }
+
+  const chatDelta = payload.choices?.[0]?.delta?.content;
+  if (typeof chatDelta === "string") {
+    return chatDelta;
+  }
+
+  return extractOpenAIText(payload) || extractChatCompletionText(payload);
+}
+
+function createTextStreamFromSse(response: Response) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let pending = "";
+
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = response.body?.getReader();
+
+      if (!reader) {
+        controller.close();
+        return;
+      }
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+
+          pending += decoder.decode(value, { stream: true });
+          const lines = pending.split(/\r?\n/);
+          pending = lines.pop() ?? "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) {
+              continue;
+            }
+
+            const data = trimmed.slice(5).trim();
+            if (!data || data === "[DONE]") {
+              continue;
+            }
+
+            const payload = parseJson<OpenAIResponsesPayload & ChatCompletionPayload & { delta?: string }>(data);
+            const text = payload ? extractStreamText(payload) : "";
+            if (text) {
+              controller.enqueue(encoder.encode(text));
+            }
+          }
+        }
+      } catch (error) {
+        controller.error(error);
+        return;
+      }
+
+      controller.close();
+    }
+  });
 }
 
 export async function generateScreenplayYaml(
@@ -256,5 +339,104 @@ export async function generateScreenplayYaml(
     provider: config.name,
     model: config.model,
     yaml: extractOpenAIText(payload).trim()
+  };
+}
+
+export async function streamScreenplayYaml(
+  chapters: Chapter[],
+  context?: GenerationContext
+): Promise<StreamGenerationResult> {
+  const config = getProviderConfig();
+
+  if ("error" in config) {
+    return {
+      ok: false,
+      status: 500,
+      error: config.error
+    };
+  }
+
+  const prompt = buildConversionPrompt(chapters, context);
+
+  if (config.name === "deepseek") {
+    let response: Response;
+    try {
+      response = await fetchWithTimeout("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.4,
+          stream: true
+        })
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 504,
+        error: "DeepSeek API 请求超时或连接中断，请重试或缩短输入文本。",
+        detail: error instanceof Error ? error.message : String(error)
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: 502,
+        error: "DeepSeek API 调用失败。",
+        detail: await readResponseText(response)
+      };
+    }
+
+    return {
+      ok: true,
+      provider: config.name,
+      model: config.model,
+      stream: createTextStreamFromSse(response)
+    };
+  }
+
+  let response: Response;
+  try {
+    response = await fetchWithTimeout("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        input: prompt,
+        temperature: 0.4,
+        stream: true
+      })
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      status: 504,
+      error: "OpenAI API 请求超时或连接中断，请重试或缩短输入文本。",
+      detail: error instanceof Error ? error.message : String(error)
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: 502,
+      error: "OpenAI API 调用失败。",
+      detail: await readResponseText(response)
+    };
+  }
+
+  return {
+    ok: true,
+    provider: config.name,
+    model: config.model,
+    stream: createTextStreamFromSse(response)
   };
 }
