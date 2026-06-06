@@ -326,7 +326,7 @@ function ScreenplayPreview({
                           })
                         }
                       >
-                        {refiningKey === `${scene.id}:beat:${index}` ? "处理中..." : beat.type === "dialogue" ? "AI润色对白" : "AI扩写细节"}
+                        {refiningKey === `${scene.id}:beat:${index}` ? "处理中..." : beat.type === "dialogue" ? "AI润色对白" : "AI扩写追加"}
                       </button>
                     </small>
                     <textarea
@@ -541,11 +541,6 @@ export default function Home() {
       return;
     }
 
-    if (remainingChapters.length < 3) {
-      setConvertError("新增章节少于 3 章。为满足转换校验，请至少再加入 3 个新增章节，或使用完整文本重新生成。");
-      return;
-    }
-
     setIsConverting(true);
     setConvertError("");
     setBatchStatus(`正在继续生成 ${remainingChapters.length} 个新增章节，并保留已有 YAML。`);
@@ -644,7 +639,7 @@ export default function Home() {
           <p className="eyebrow">Novel to Screenplay</p>
           <h1>AI 小说转剧本工具</h1>
           <p className="intro">
-            面向小说作者的剧本改编辅助工具，目标是把 3 个章节以上的小说文本转换为可编辑的 YAML 剧本初稿。
+            面向小说作者的剧本改编辅助工具，支持单章草稿、3 章以上完整文本和后续新增章节转换为可编辑的 YAML 剧本初稿。
           </p>
         </div>
       </section>
@@ -685,6 +680,9 @@ export default function Home() {
               继续生成新增章节
             </button>
           </div>
+          <p className="helper-text">
+            1 章也可以直接生成剧本 YAML；章节很多或一次生成容易超时时，使用“长文本分批生成”；已有 YAML 后追加新章节，使用“继续生成新增章节”。
+          </p>
 
           <textarea
             aria-label="小说文本"
@@ -765,6 +763,9 @@ export default function Home() {
 
         <div className="panel output-panel">
           <h2>分场预览</h2>
+          <p className="helper-text">
+            “AI优化摘要”和“AI润色对白”会替换当前字段；“AI扩写追加”会保留原文，并把扩写内容追加在后面。
+          </p>
           {refinementError ? <p className="message error whitespace">{refinementError}</p> : null}
           <ScreenplayPreview
             document={visibleDocument}

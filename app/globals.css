@@ -164,6 +164,13 @@ h1 {
   margin-bottom: 0;
 }
 
+.helper-text {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 textarea {
   width: 100%;
   resize: vertical;

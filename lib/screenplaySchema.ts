@@ -131,11 +131,11 @@ export function validateScreenplayDocument(value: unknown): ValidationResult {
     if (value.source.type !== "novel") {
       errors.push('source.type 必须是 "novel"。');
     }
-    if (typeof value.source.chapter_count !== "number" || value.source.chapter_count < 3) {
-      errors.push("source.chapter_count 必须大于等于 3。");
+    if (typeof value.source.chapter_count !== "number" || value.source.chapter_count < 1) {
+      errors.push("source.chapter_count 必须大于等于 1。");
     }
-    if (!Array.isArray(value.source.chapters) || value.source.chapters.length < 3) {
-      errors.push("source.chapters 必须包含至少 3 个章节。");
+    if (!Array.isArray(value.source.chapters) || value.source.chapters.length < 1) {
+      errors.push("source.chapters 必须包含至少 1 个章节。");
     }
   }
 

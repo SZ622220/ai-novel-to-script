@@ -26,12 +26,15 @@ describe("splitNovelIntoChapters", () => {
     expect(chapters).toHaveLength(3);
   });
 
-  it("rejects fewer than three chapters", () => {
+  it("accepts a single chapter draft", () => {
     const chapters = splitNovelIntoChapters(`第一章 开始
-内容一
-第二章 发展
-内容二`);
+内容一`);
 
-    expect(getChapterValidationMessage(chapters)).toContain("至少 3 个章节");
+    expect(chapters).toHaveLength(1);
+    expect(getChapterValidationMessage(chapters)).toBe("");
+  });
+
+  it("rejects empty input", () => {
+    expect(getChapterValidationMessage([])).toContain("至少 1 个章节");
   });
 });

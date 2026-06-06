@@ -56,8 +56,8 @@ export function splitNovelIntoChapters(text: string): Chapter[] {
 }
 
 export function getChapterValidationMessage(chapters: Chapter[]) {
-  if (chapters.length < 3) {
-    return "请输入至少 3 个章节的小说文本。章节标题可使用“第一章”“第1章”“Chapter 1”或“1. 标题”等格式。";
+  if (chapters.length < 1) {
+    return "请输入至少 1 个章节的小说文本。章节标题可使用“第一章”“第1章”“Chapter 1”或“1. 标题”等格式；没有章节标题时会按全文处理。";
   }
 
   return "";

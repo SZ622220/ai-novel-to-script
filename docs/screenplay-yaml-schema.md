@@ -54,7 +54,7 @@ notes:
 - `title`：剧本标题，可来自小说标题，也可由 AI 根据文本概括。
 - `source`：原小说来源信息。
 - `source.type`：当前固定为 `"novel"`。
-- `source.chapter_count`：输入章节数量，必须大于等于 3。
+- `source.chapter_count`：输入章节数量，必须大于等于 1。作品验收可使用 3 章以上样例，实际创作也支持单章草稿和新增章节续写。
 - `source.chapters`：输入章节列表，保留 `id` 和标题，方便追踪场景来源。
 - `logline`：一句话故事梗概，用于快速判断改编方向。
 - `characters`：人物表，使用稳定 `id` 供场景和对白引用。
@@ -67,7 +67,7 @@ notes:
 
 ## 校验规则
 
-- `source.chapter_count` 必须大于等于 3。
+- `source.chapter_count` 必须大于等于 1。
 - `characters[].id`、`acts[].id`、`scenes[].id` 必须唯一。
 - `scene.source_chapter_ids` 必须引用 `source.chapters[].id`。
 - `beats[].type` 仅允许 `action`、`dialogue`、`voiceover`、`transition`。
