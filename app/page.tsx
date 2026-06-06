@@ -140,6 +140,14 @@ function buildContextFromDocument(document: ScreenplayDocument) {
   };
 }
 
+function getCoveredChapterIds(document: ScreenplayDocument | null) {
+  if (!document) {
+    return new Set<string>();
+  }
+
+  return new Set(document.screenplay.acts.flatMap((act) => act.scenes.flatMap((scene) => scene.source_chapter_ids)));
+}
+
 function getPreviewYaml(text: string) {
   const docs = text
     .split(/\n---\n/g)
@@ -349,6 +357,7 @@ export default function Home() {
   const [isConverting, setIsConverting] = useState(false);
   const [refiningKey, setRefiningKey] = useState("");
   const [refinementError, setRefinementError] = useState("");
+  const [editableDocument, setEditableDocument] = useState<ScreenplayDocument | null>(null);
   const [batchStatus, setBatchStatus] = useState("");
   const [copyLabel, setCopyLabel] = useState("复制 YAML");
 
@@ -357,7 +366,8 @@ export default function Home() {
   const previewYaml = useMemo(() => getPreviewYaml(yamlText), [yamlText]);
   const parsedYaml = useMemo(() => (previewYaml.trim() ? parseScreenplayYaml(previewYaml) : null), [previewYaml]);
   const previewDocument = parsedYaml?.ok ? parsedYaml.data : null;
-  const yamlErrors = parsedYaml && !parsedYaml.ok ? parsedYaml.errors : [];
+  const visibleDocument = previewDocument ?? editableDocument;
+  const yamlErrors = parsedYaml && !parsedYaml.ok && !editableDocument ? parsedYaml.errors : [];
 
   async function handleFile(file: File | null) {
     if (!file) {
@@ -401,6 +411,7 @@ export default function Home() {
       }
 
       setYamlText(data.yaml ?? "");
+      setEditableDocument(data.document ?? null);
     } catch (error) {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
     } finally {
@@ -431,7 +442,10 @@ export default function Home() {
         return;
       }
 
-      const streamedYaml = await readStreamedYaml(response, setYamlText);
+      const streamedYaml = await readStreamedYaml(response, (nextText) => {
+        setEditableDocument(null);
+        setYamlText(nextText);
+      });
       if (!streamedYaml.trim()) {
         setConvertError("模型没有返回可用 YAML 文本，请重试。");
         return;
@@ -491,6 +505,7 @@ export default function Home() {
 
         yamlParts.push(data.yaml);
         setYamlText(yamlParts.join("\n---\n"));
+        setEditableDocument(data.document ?? null);
 
         if (data.document) {
           context = buildContextFromDocument(data.document);
@@ -511,7 +526,63 @@ export default function Home() {
     window.setTimeout(() => setCopyLabel("复制 YAML"), 1600);
   }
 
+  async function continueFromExistingYaml() {
+    const baseDocument = previewDocument ?? editableDocument;
+    const coveredChapterIds = getCoveredChapterIds(baseDocument);
+    const remainingChapters = chapters.filter((chapter) => !coveredChapterIds.has(chapter.id));
+
+    if (!baseDocument || !yamlText.trim()) {
+      setConvertError("请先生成或粘贴已有 YAML，再继续生成新增章节。");
+      return;
+    }
+
+    if (remainingChapters.length === 0) {
+      setBatchStatus("当前 YAML 已覆盖识别到的章节，没有发现新增章节。");
+      return;
+    }
+
+    if (remainingChapters.length < 3) {
+      setConvertError("新增章节少于 3 章。为满足转换校验，请至少再加入 3 个新增章节，或使用完整文本重新生成。");
+      return;
+    }
+
+    setIsConverting(true);
+    setConvertError("");
+    setBatchStatus(`正在继续生成 ${remainingChapters.length} 个新增章节，并保留已有 YAML。`);
+
+    try {
+      const response = await fetch("/api/convert", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          text: formatBatchText(remainingChapters),
+          ...buildContextFromDocument(baseDocument)
+        })
+      });
+      const data = parseConvertResponse(await response.text());
+
+      if (!response.ok || !data.yaml) {
+        const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
+        const detailText = data.detail ? `\n${data.detail}` : "";
+        setConvertError(`${data.error ?? "继续生成失败。"}${details}${detailText}`);
+        return;
+      }
+
+      const nextYaml = data.yaml;
+      setYamlText((currentYaml) => `${currentYaml.trim()}\n---\n${nextYaml.trim()}`);
+      setEditableDocument(data.document ?? null);
+      setBatchStatus("新增章节已追加到 YAML 编辑器末尾。分场预览显示最新追加部分。");
+    } catch (error) {
+      setConvertError(error instanceof Error ? error.message : "继续生成请求失败。");
+    } finally {
+      setIsConverting(false);
+    }
+  }
+
   function updateYamlFromPreview(document: ScreenplayDocument) {
+    setEditableDocument(document);
     setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document)));
   }
 
@@ -547,7 +618,8 @@ export default function Home() {
         return;
       }
 
-      input.apply(data.text);
+      const nextText = input.task === "expand_action" ? `${input.text.trim()}\n${data.text.trim()}` : data.text;
+      input.apply(nextText);
     } catch (error) {
       setRefinementError(error instanceof Error ? error.message : "AI 润色请求失败。");
     } finally {
@@ -608,6 +680,9 @@ export default function Home() {
               disabled={Boolean(validationMessage) || isConverting}
             >
               长文本分批生成
+            </button>
+            <button className="secondary-button" type="button" onClick={continueFromExistingYaml} disabled={isConverting || !yamlText}>
+              继续生成新增章节
             </button>
           </div>
 
@@ -678,7 +753,10 @@ export default function Home() {
             aria-label="剧本 YAML"
             className="yaml-editor"
             value={yamlText}
-            onChange={(event) => setYamlText(event.target.value)}
+            onChange={(event) => {
+              setEditableDocument(null);
+              setYamlText(event.target.value);
+            }}
             placeholder="生成后的 YAML 会出现在这里，也可以手动粘贴符合 Schema 的 YAML 进行预览。"
             rows={20}
           />
@@ -689,7 +767,7 @@ export default function Home() {
           <h2>分场预览</h2>
           {refinementError ? <p className="message error whitespace">{refinementError}</p> : null}
           <ScreenplayPreview
-            document={previewDocument}
+            document={visibleDocument}
             onDocumentChange={updateYamlFromPreview}
             onRefineText={refineText}
             refiningKey={refiningKey}
