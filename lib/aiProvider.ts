@@ -64,6 +64,20 @@ export type StreamGenerationResult =
       detail?: string;
     };
 
+export type RefinementResult =
+  | {
+      ok: true;
+      provider: ProviderName;
+      model: string;
+      text: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      detail?: string;
+    };
+
 function getProviderConfig(): ProviderConfig | { error: string } {
   const provider = (process.env.AI_PROVIDER ?? "openai").toLowerCase();
 
@@ -166,6 +180,26 @@ function extractStreamText(payload: OpenAIResponsesPayload & ChatCompletionPaylo
   }
 
   return extractOpenAIText(payload) || extractChatCompletionText(payload);
+}
+
+function buildRefinementPrompt(input: {
+  task: "polish_dialogue" | "expand_action" | "tighten_summary";
+  text: string;
+  sceneSummary?: string;
+  characterName?: string;
+}) {
+  const taskText = {
+    polish_dialogue: "润色对白，让语言更自然、有角色感，但不要改变事实信息。",
+    expand_action: "扩写动作和场面细节，让画面更适合剧本，但不要加入新的关键情节。",
+    tighten_summary: "优化本场摘要，让它更清晰、简洁、适合作为剧本场景说明。"
+  }[input.task];
+
+  return `你是中文剧本改编助手。请只返回改写后的纯文本，不要解释，不要使用 Markdown，不要输出 YAML。
+
+任务：${taskText}
+${input.characterName ? `人物：${input.characterName}\n` : ""}${input.sceneSummary ? `场景摘要：${input.sceneSummary}\n` : ""}
+原文：
+${input.text}`;
 }
 
 function createTextStreamFromSse(response: Response) {
@@ -438,5 +472,126 @@ export async function streamScreenplayYaml(
     provider: config.name,
     model: config.model,
     stream: createTextStreamFromSse(response)
+  };
+}
+
+export async function refineScreenplayText(input: {
+  task: "polish_dialogue" | "expand_action" | "tighten_summary";
+  text: string;
+  sceneSummary?: string;
+  characterName?: string;
+}): Promise<RefinementResult> {
+  const config = getProviderConfig();
+
+  if ("error" in config) {
+    return {
+      ok: false,
+      status: 500,
+      error: config.error
+    };
+  }
+
+  const prompt = buildRefinementPrompt(input);
+
+  if (config.name === "deepseek") {
+    let response: Response;
+    try {
+      response = await fetchWithTimeout("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.5
+        })
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 504,
+        error: "AI 润色请求超时或连接中断，请重试。",
+        detail: error instanceof Error ? error.message : String(error)
+      };
+    }
+
+    const responseText = await readResponseText(response);
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: 502,
+        error: "DeepSeek API 润色调用失败。",
+        detail: responseText
+      };
+    }
+
+    const payload = parseJson<ChatCompletionPayload>(responseText);
+    if (!payload) {
+      return {
+        ok: false,
+        status: 502,
+        error: "DeepSeek API 返回了无法解析的润色响应，请重试。",
+        detail: responseText
+      };
+    }
+
+    return {
+      ok: true,
+      provider: config.name,
+      model: config.model,
+      text: extractChatCompletionText(payload).trim()
+    };
+  }
+
+  let response: Response;
+  try {
+    response = await fetchWithTimeout("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        input: prompt,
+        temperature: 0.5
+      })
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      status: 504,
+      error: "AI 润色请求超时或连接中断，请重试。",
+      detail: error instanceof Error ? error.message : String(error)
+    };
+  }
+
+  const responseText = await readResponseText(response);
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: 502,
+      error: "OpenAI API 润色调用失败。",
+      detail: responseText
+    };
+  }
+
+  const payload = parseJson<OpenAIResponsesPayload>(responseText);
+  if (!payload) {
+    return {
+      ok: false,
+      status: 502,
+      error: "OpenAI API 返回了无法解析的润色响应，请重试。",
+      detail: responseText
+    };
+  }
+
+  return {
+    ok: true,
+    provider: config.name,
+    model: config.model,
+    text: extractOpenAIText(payload).trim()
   };
 }

@@ -23,6 +23,14 @@ type ConvertResponse = {
   retryable?: boolean;
 };
 
+type RefinementTask = "polish_dialogue" | "expand_action" | "tighten_summary";
+
+type RefinementResponse = {
+  text?: string;
+  error?: string;
+  detail?: string;
+};
+
 type ChapterBatch = {
   index: number;
   chapters: ReturnType<typeof splitNovelIntoChapters>;
@@ -49,6 +57,23 @@ function parseConvertResponse(text: string): ConvertResponse {
   } catch {
     return {
       error: "服务端返回了无法解析的内容，请重试。",
+      detail: text
+    };
+  }
+}
+
+function parseRefinementResponse(text: string): RefinementResponse {
+  if (!text.trim()) {
+    return {
+      error: "服务端没有返回润色内容，请重试。"
+    };
+  }
+
+  try {
+    return JSON.parse(text) as RefinementResponse;
+  } catch {
+    return {
+      error: "服务端返回了无法解析的润色响应，请重试。",
       detail: text
     };
   }
@@ -140,10 +165,21 @@ function replacePreviewYaml(text: string, nextYaml: string) {
 
 function ScreenplayPreview({
   document,
-  onDocumentChange
+  onDocumentChange,
+  onRefineText,
+  refiningKey
 }: {
   document: ScreenplayDocument | null;
   onDocumentChange: (document: ScreenplayDocument) => void;
+  onRefineText: (input: {
+    key: string;
+    task: RefinementTask;
+    text: string;
+    sceneSummary?: string;
+    characterName?: string;
+    apply: (text: string) => void;
+  }) => Promise<void>;
+  refiningKey: string;
 }) {
   if (!document) {
     return (
@@ -226,7 +262,27 @@ function ScreenplayPreview({
                 </label>
               </div>
               <label className="wide-field">
-                <span>本场摘要</span>
+                <span className="field-heading">
+                  本场摘要
+                  <button
+                    className="mini-button"
+                    type="button"
+                    disabled={refiningKey === `${scene.id}:summary`}
+                    onClick={() =>
+                      onRefineText({
+                        key: `${scene.id}:summary`,
+                        task: "tighten_summary",
+                        text: scene.summary,
+                        apply: (nextText) =>
+                          updateScene(act.id, scene.id, (draftScene) => {
+                            draftScene.summary = nextText;
+                          })
+                      })
+                    }
+                  >
+                    {refiningKey === `${scene.id}:summary` ? "优化中..." : "AI优化摘要"}
+                  </button>
+                </span>
                 <textarea
                   value={scene.summary}
                   onChange={(event) =>
@@ -244,6 +300,26 @@ function ScreenplayPreview({
                     <small>
                       {beatLabel(beat.type)}
                       {beat.character ? ` · ${characterNameById.get(beat.character) ?? beat.character}` : ""}
+                      <button
+                        className="mini-button"
+                        type="button"
+                        disabled={refiningKey === `${scene.id}:beat:${index}`}
+                        onClick={() =>
+                          onRefineText({
+                            key: `${scene.id}:beat:${index}`,
+                            task: beat.type === "dialogue" ? "polish_dialogue" : "expand_action",
+                            text: beat.text,
+                            sceneSummary: scene.summary,
+                            characterName: beat.character ? characterNameById.get(beat.character) ?? beat.character : undefined,
+                            apply: (nextText) =>
+                              updateScene(act.id, scene.id, (draftScene) => {
+                                draftScene.beats[index].text = nextText;
+                              })
+                          })
+                        }
+                      >
+                        {refiningKey === `${scene.id}:beat:${index}` ? "处理中..." : beat.type === "dialogue" ? "AI润色对白" : "AI扩写细节"}
+                      </button>
                     </small>
                     <textarea
                       value={beat.text}
@@ -271,6 +347,8 @@ export default function Home() {
   const [yamlText, setYamlText] = useState("");
   const [convertError, setConvertError] = useState("");
   const [isConverting, setIsConverting] = useState(false);
+  const [refiningKey, setRefiningKey] = useState("");
+  const [refinementError, setRefinementError] = useState("");
   const [batchStatus, setBatchStatus] = useState("");
   const [copyLabel, setCopyLabel] = useState("复制 YAML");
 
@@ -437,6 +515,46 @@ export default function Home() {
     setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document)));
   }
 
+  async function refineText(input: {
+    key: string;
+    task: RefinementTask;
+    text: string;
+    sceneSummary?: string;
+    characterName?: string;
+    apply: (text: string) => void;
+  }) {
+    setRefiningKey(input.key);
+    setRefinementError("");
+
+    try {
+      const response = await fetch("/api/refine", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          task: input.task,
+          text: input.text,
+          sceneSummary: input.sceneSummary,
+          characterName: input.characterName
+        })
+      });
+      const data = parseRefinementResponse(await response.text());
+
+      if (!response.ok || !data.text) {
+        const detailText = data.detail ? `\n${data.detail}` : "";
+        setRefinementError(`${data.error ?? "AI 润色失败。"}${detailText}`);
+        return;
+      }
+
+      input.apply(data.text);
+    } catch (error) {
+      setRefinementError(error instanceof Error ? error.message : "AI 润色请求失败。");
+    } finally {
+      setRefiningKey("");
+    }
+  }
+
   function downloadYaml() {
     const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -569,7 +687,13 @@ export default function Home() {
 
         <div className="panel output-panel">
           <h2>分场预览</h2>
-          <ScreenplayPreview document={previewDocument} onDocumentChange={updateYamlFromPreview} />
+          {refinementError ? <p className="message error whitespace">{refinementError}</p> : null}
+          <ScreenplayPreview
+            document={previewDocument}
+            onDocumentChange={updateYamlFromPreview}
+            onRefineText={refineText}
+            refiningKey={refiningKey}
+          />
         </div>
       </section>
     </main>
