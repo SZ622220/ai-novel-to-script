@@ -83,6 +83,12 @@ DEEPSEEK_API_KEY=your_deepseek_api_key_here
 DEEPSEEK_MODEL=deepseek-chat
 ```
 
+如果使用响应较慢的模型，可以增加 AI 请求超时时间，单位为毫秒：
+
+```env
+AI_TIMEOUT_MS=180000
+```
+
 启动开发服务器：
 
 ```bash

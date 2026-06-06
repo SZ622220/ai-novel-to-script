@@ -18,6 +18,7 @@ type ConvertResponse = {
   yaml?: string;
   document?: ScreenplayDocument;
   error?: string;
+  detail?: string;
   validationErrors?: string[];
   retryable?: boolean;
 };
@@ -29,6 +30,23 @@ function beatLabel(type: string) {
     voiceover: "旁白",
     transition: "转场"
   }[type] ?? type;
+}
+
+function parseConvertResponse(text: string): ConvertResponse {
+  if (!text.trim()) {
+    return {
+      error: "服务端没有返回内容，可能是请求超时或连接中断，请重试。"
+    };
+  }
+
+  try {
+    return JSON.parse(text) as ConvertResponse;
+  } catch {
+    return {
+      error: "服务端返回了无法解析的内容，请重试。",
+      detail: text
+    };
+  }
 }
 
 function ScreenplayPreview({ document }: { document: ScreenplayDocument | null }) {
@@ -121,12 +139,13 @@ export default function Home() {
         },
         body: JSON.stringify({ text })
       });
-      const data = (await response.json()) as ConvertResponse;
+      const data = parseConvertResponse(await response.text());
 
       if (!response.ok) {
         const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
         const retryHint = data.retryable ? "\n可以重试，或缩短输入文本后再生成。" : "";
-        setConvertError(`${data.error ?? "转换失败。"}${retryHint}${details}`);
+        const detailText = data.detail ? `\n${data.detail}` : "";
+        setConvertError(`${data.error ?? "转换失败。"}${retryHint}${details}${detailText}`);
         if (data.yaml) {
           setYamlText(data.yaml);
         }
