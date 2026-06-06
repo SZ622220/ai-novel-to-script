@@ -26,6 +26,8 @@ type ChatCompletionPayload = {
   }>;
 };
 
+const DEFAULT_AI_TIMEOUT_MS = 180000;
+
 export type GenerationResult =
   | {
       ok: true;
@@ -96,6 +98,41 @@ function extractChatCompletionText(payload: ChatCompletionPayload) {
   return payload.choices?.[0]?.message?.content ?? "";
 }
 
+function getAiTimeoutMs() {
+  const value = Number(process.env.AI_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_AI_TIMEOUT_MS;
+}
+
+async function readResponseText(response: Response) {
+  try {
+    return await response.text();
+  } catch {
+    return "";
+  }
+}
+
+function parseJson<T>(text: string): T | null {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), getAiTimeoutMs());
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function generateScreenplayYaml(chapters: Chapter[]): Promise<GenerationResult> {
   const config = getProviderConfig();
 
@@ -110,29 +147,50 @@ export async function generateScreenplayYaml(chapters: Chapter[]): Promise<Gener
   const prompt = buildConversionPrompt(chapters);
 
   if (config.name === "deepseek") {
-    const response = await fetch("https://api.deepseek.com/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.4
-      })
-    });
+    let response: Response;
+    try {
+      response = await fetchWithTimeout("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.4
+        })
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 504,
+        error: "DeepSeek API 请求超时或连接中断，请重试或缩短输入文本。",
+        detail: error instanceof Error ? error.message : String(error)
+      };
+    }
+
+    const responseText = await readResponseText(response);
 
     if (!response.ok) {
       return {
         ok: false,
         status: 502,
         error: "DeepSeek API 调用失败。",
-        detail: await response.text()
+        detail: responseText
       };
     }
 
-    const payload = (await response.json()) as ChatCompletionPayload;
+    const payload = parseJson<ChatCompletionPayload>(responseText);
+    if (!payload) {
+      return {
+        ok: false,
+        status: 502,
+        error: "DeepSeek API 返回了无法解析的响应，请重试。",
+        detail: responseText
+      };
+    }
+
     return {
       ok: true,
       provider: config.name,
@@ -141,29 +199,50 @@ export async function generateScreenplayYaml(chapters: Chapter[]): Promise<Gener
     };
   }
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: config.model,
-      input: prompt,
-      temperature: 0.4
-    })
-  });
+  let response: Response;
+  try {
+    response = await fetchWithTimeout("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        input: prompt,
+        temperature: 0.4
+      })
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      status: 504,
+      error: "OpenAI API 请求超时或连接中断，请重试或缩短输入文本。",
+      detail: error instanceof Error ? error.message : String(error)
+    };
+  }
+
+  const responseText = await readResponseText(response);
 
   if (!response.ok) {
     return {
       ok: false,
       status: 502,
       error: "OpenAI API 调用失败。",
-      detail: await response.text()
+      detail: responseText
     };
   }
 
-  const payload = (await response.json()) as OpenAIResponsesPayload;
+  const payload = parseJson<OpenAIResponsesPayload>(responseText);
+  if (!payload) {
+    return {
+      ok: false,
+      status: 502,
+      error: "OpenAI API 返回了无法解析的响应，请重试。",
+      detail: responseText
+    };
+  }
+
   return {
     ok: true,
     provider: config.name,
