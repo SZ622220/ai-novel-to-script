@@ -2,6 +2,10 @@
 
 这是一个面向小说作者的 AI 辅助剧本创作工具。项目目标是将 3 个章节以上的小说文本转换为结构化 YAML 剧本初稿，让作者可以快速获得可编辑、可继续打磨的剧本基础。
 
+## Demo 视频
+
+演示视频：[Bilibili - AI 小说转剧本工具 Demo](https://www.bilibili.com/video/BV1KnEt6MEyv/?share_source=copy_web&vd_source=1bedc4c6d85bded807162cbe1dc922d0)
+
 ## 当前功能
 
 - 支持粘贴小说文本。
