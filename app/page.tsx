@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { type DragEvent, useMemo, useRef, useState } from "react";
 import { getChapterValidationMessage, splitNovelIntoChapters } from "@/lib/chapters";
 import type { HeadingTime, ScreenplayDocument } from "@/lib/types";
 import { parseScreenplayYaml, stringifyScreenplayYaml } from "@/lib/yaml";
@@ -432,6 +432,7 @@ export default function Home() {
   const activeRequestRef = useRef<AbortController | null>(null);
   const [text, setText] = useState(SAMPLE_TEXT);
   const [fileError, setFileError] = useState("");
+  const [isDraggingTextFile, setIsDraggingTextFile] = useState(false);
   const [yamlText, setYamlText] = useState("");
   const [convertError, setConvertError] = useState("");
   const [isConverting, setIsConverting] = useState(false);
@@ -485,6 +486,17 @@ export default function Home() {
 
     setText(await file.text());
     setFileError("");
+    setIsDraggingTextFile(false);
+  }
+
+  function getDroppedFile(event: DragEvent<HTMLElement>) {
+    return event.dataTransfer.files.item(0);
+  }
+
+  async function handleTextDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setIsDraggingTextFile(false);
+    await handleFile(getDroppedFile(event));
   }
 
   async function convertToYaml() {
@@ -854,13 +866,28 @@ export default function Home() {
             1 章也可以直接生成剧本 YAML；章节很多时使用“长文本分批生成”。如果单章超过约 {MAX_BATCH_CHARS.toLocaleString()} 字，建议先拆成小节再生成。
           </p>
 
-          <textarea
-            aria-label="小说文本"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder="请粘贴小说文本。章节标题可使用：第一章、第1章、Chapter 1、1. 标题"
-            rows={15}
-          />
+          <div
+            className={isDraggingTextFile ? "drop-zone active" : "drop-zone"}
+            onDragEnter={(event) => {
+              event.preventDefault();
+              setIsDraggingTextFile(true);
+            }}
+            onDragLeave={(event) => {
+              event.preventDefault();
+              setIsDraggingTextFile(false);
+            }}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={handleTextDrop}
+          >
+            <textarea
+              aria-label="小说文本"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              placeholder="请粘贴小说文本，也可以把 .txt 文件拖到这里。章节标题可使用：第一章、第1章、Chapter 1、1. 标题"
+              rows={15}
+            />
+            {isDraggingTextFile ? <div className="drop-hint">松开以上传 TXT 小说文本</div> : null}
+          </div>
 
           <div className="metrics" aria-label="章节统计">
             <div>

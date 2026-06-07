@@ -201,6 +201,28 @@ textarea {
   font: inherit;
 }
 
+.drop-zone {
+  position: relative;
+}
+
+.drop-zone.active textarea {
+  border-color: var(--accent);
+  background: #eef8f5;
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  background: rgba(238, 248, 245, 0.92);
+  color: #155c54;
+  font-weight: 700;
+  pointer-events: none;
+}
+
 input,
 select {
   width: 100%;
