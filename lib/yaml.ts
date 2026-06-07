@@ -1,10 +1,11 @@
 import YAML from "yaml";
 import type { ScreenplayDocument } from "./types";
+import { normalizeScreenplayDocument } from "./normalize";
 import { validateScreenplayDocument, type ValidationResult } from "./screenplaySchema";
 
 export function parseScreenplayYaml(text: string): ValidationResult {
   try {
-    return validateScreenplayDocument(YAML.parse(text));
+    return validateScreenplayDocument(normalizeScreenplayDocument(YAML.parse(text)));
   } catch (error) {
     return {
       ok: false,

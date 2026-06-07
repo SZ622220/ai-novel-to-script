@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getChapterValidationMessage, splitNovelIntoChapters } from "@/lib/chapters";
 import type { HeadingTime, ScreenplayDocument } from "@/lib/types";
 import { parseScreenplayYaml, stringifyScreenplayYaml } from "@/lib/yaml";
@@ -35,6 +35,9 @@ type ChapterBatch = {
   index: number;
   chapters: ReturnType<typeof splitNovelIntoChapters>;
 };
+
+const MAX_BATCH_CHAPTERS = 3;
+const MAX_BATCH_CHARS = 8500;
 
 function beatLabel(type: string) {
   return {
@@ -79,6 +82,10 @@ function parseRefinementResponse(text: string): RefinementResponse {
   }
 }
 
+function isAbortError(error: unknown) {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 async function readStreamedYaml(response: Response, onUpdate: (text: string) => void) {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -107,24 +114,45 @@ async function readStreamedYaml(response: Response, onUpdate: (text: string) => 
   return fullText;
 }
 
-function createChapterBatches(chapters: ReturnType<typeof splitNovelIntoChapters>, batchSize = 3): ChapterBatch[] {
-  const batches: ChapterBatch[] = [];
+function getChapterLength(chapter: ReturnType<typeof splitNovelIntoChapters>[number]) {
+  return chapter.title.length + chapter.content.length;
+}
 
-  for (let index = 0; index < chapters.length; index += batchSize) {
+function createChapterBatches(
+  chapters: ReturnType<typeof splitNovelIntoChapters>,
+  batchSize = MAX_BATCH_CHAPTERS,
+  maxBatchChars = MAX_BATCH_CHARS
+): ChapterBatch[] {
+  const batches: ChapterBatch[] = [];
+  let currentBatch: ReturnType<typeof splitNovelIntoChapters> = [];
+  let currentLength = 0;
+
+  chapters.forEach((chapter) => {
+    const chapterLength = getChapterLength(chapter);
+    const wouldExceedCount = currentBatch.length >= batchSize;
+    const wouldExceedChars = currentBatch.length > 0 && currentLength + chapterLength > maxBatchChars;
+
+    if (wouldExceedCount || wouldExceedChars) {
+      batches.push({
+        index: batches.length + 1,
+        chapters: currentBatch
+      });
+      currentBatch = [];
+      currentLength = 0;
+    }
+
+    currentBatch.push(chapter);
+    currentLength += chapterLength;
+  });
+
+  if (currentBatch.length > 0) {
     batches.push({
       index: batches.length + 1,
-      chapters: chapters.slice(index, index + batchSize)
+      chapters: currentBatch
     });
   }
 
-  const last = batches[batches.length - 1];
-  const previous = batches[batches.length - 2];
-  if (last && previous && last.chapters.length < 3) {
-    previous.chapters = [...previous.chapters, ...last.chapters];
-    batches.pop();
-  }
-
-  return batches;
+  return batches.map((batch, index) => ({ ...batch, index: index + 1 }));
 }
 
 function formatBatchText(chapters: ReturnType<typeof splitNovelIntoChapters>) {
@@ -140,6 +168,36 @@ function buildContextFromDocument(document: ScreenplayDocument) {
   };
 }
 
+function remapDocumentChapterIds(
+  document: ScreenplayDocument,
+  chapters: ReturnType<typeof splitNovelIntoChapters>
+) {
+  const nextDocument = structuredClone(document);
+  const idMap = new Map<string, string>();
+
+  nextDocument.source.chapter_count = chapters.length;
+  nextDocument.source.chapters = nextDocument.source.chapters.map((sourceChapter, index) => {
+    const originalChapter = chapters[index];
+    if (!originalChapter) {
+      return sourceChapter;
+    }
+
+    idMap.set(sourceChapter.id, originalChapter.id);
+    return {
+      id: originalChapter.id,
+      title: originalChapter.title
+    };
+  });
+
+  nextDocument.screenplay.acts.forEach((act) => {
+    act.scenes.forEach((scene) => {
+      scene.source_chapter_ids = scene.source_chapter_ids.map((id) => idMap.get(id) ?? id);
+    });
+  });
+
+  return nextDocument;
+}
+
 function getCoveredChapterIds(document: ScreenplayDocument | null) {
   if (!document) {
     return new Set<string>();
@@ -148,26 +206,47 @@ function getCoveredChapterIds(document: ScreenplayDocument | null) {
   return new Set(document.screenplay.acts.flatMap((act) => act.scenes.flatMap((scene) => scene.source_chapter_ids)));
 }
 
-function getPreviewYaml(text: string) {
+function getCoveredChapterIdsFromYaml(text: string) {
+  const coveredIds = new Set<string>();
   const docs = text
     .split(/\n---\n/g)
     .map((item) => item.trim())
     .filter(Boolean);
+
+  docs.forEach((docText) => {
+    const parsed = parseScreenplayYaml(docText);
+    if (!parsed.ok) {
+      return;
+    }
+
+    getCoveredChapterIds(parsed.data).forEach((id) => coveredIds.add(id));
+  });
+
+  return coveredIds;
+}
+
+function getPreviewYaml(text: string) {
+  const docs = getYamlDocuments(text);
 
   return docs[docs.length - 1] ?? "";
 }
 
-function replacePreviewYaml(text: string, nextYaml: string) {
-  const docs = text
+function getYamlDocuments(text: string) {
+  return text
     .split(/\n---\n/g)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function replacePreviewYaml(text: string, nextYaml: string, documentIndex?: number) {
+  const docs = getYamlDocuments(text);
 
   if (docs.length === 0) {
     return nextYaml;
   }
 
-  docs[docs.length - 1] = nextYaml.trim();
+  const targetIndex = documentIndex ?? docs.length - 1;
+  docs[targetIndex] = nextYaml.trim();
   return docs.join("\n---\n");
 }
 
@@ -350,6 +429,7 @@ function ScreenplayPreview({
 }
 
 export default function Home() {
+  const activeRequestRef = useRef<AbortController | null>(null);
   const [text, setText] = useState(SAMPLE_TEXT);
   const [fileError, setFileError] = useState("");
   const [yamlText, setYamlText] = useState("");
@@ -357,17 +437,41 @@ export default function Home() {
   const [isConverting, setIsConverting] = useState(false);
   const [refiningKey, setRefiningKey] = useState("");
   const [refinementError, setRefinementError] = useState("");
+  const [refinementStatus, setRefinementStatus] = useState("");
   const [editableDocument, setEditableDocument] = useState<ScreenplayDocument | null>(null);
+  const [previewDocumentIndex, setPreviewDocumentIndex] = useState(0);
   const [batchStatus, setBatchStatus] = useState("");
   const [copyLabel, setCopyLabel] = useState("复制 YAML");
 
   const chapters = useMemo(() => splitNovelIntoChapters(text), [text]);
   const validationMessage = getChapterValidationMessage(chapters);
-  const previewYaml = useMemo(() => getPreviewYaml(yamlText), [yamlText]);
+  const oversizedChapters = chapters.filter((chapter) => getChapterLength(chapter) > MAX_BATCH_CHARS);
+  const yamlDocuments = useMemo(() => getYamlDocuments(yamlText), [yamlText]);
+  const previewYaml = yamlDocuments[previewDocumentIndex] ?? getPreviewYaml(yamlText);
   const parsedYaml = useMemo(() => (previewYaml.trim() ? parseScreenplayYaml(previewYaml) : null), [previewYaml]);
   const previewDocument = parsedYaml?.ok ? parsedYaml.data : null;
   const visibleDocument = previewDocument ?? editableDocument;
   const yamlErrors = parsedYaml && !parsedYaml.ok && !editableDocument ? parsedYaml.errors : [];
+
+  function startGenerationRequest() {
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+    return controller;
+  }
+
+  function finishGenerationRequest(controller: AbortController) {
+    if (activeRequestRef.current === controller) {
+      activeRequestRef.current = null;
+    }
+  }
+
+  function stopGeneration() {
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = null;
+    setIsConverting(false);
+    setBatchStatus("已停止生成。已生成的 YAML 会保留在编辑器中。");
+  }
 
   async function handleFile(file: File | null) {
     if (!file) {
@@ -411,6 +515,7 @@ export default function Home() {
       }
 
       setYamlText(data.yaml ?? "");
+      setPreviewDocumentIndex(0);
       setEditableDocument(data.document ?? null);
     } catch (error) {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
@@ -420,6 +525,7 @@ export default function Home() {
 }
 
   async function convertToYamlStreaming() {
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setBatchStatus("正在生成剧本 YAML，模型输出会实时写入编辑器。");
@@ -432,6 +538,7 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json"
         },
+        signal: controller.signal,
         body: JSON.stringify({ text })
       });
 
@@ -444,6 +551,7 @@ export default function Home() {
 
       const streamedYaml = await readStreamedYaml(response, (nextText) => {
         setEditableDocument(null);
+        setPreviewDocumentIndex(0);
         setYamlText(nextText);
       });
       if (!streamedYaml.trim()) {
@@ -453,8 +561,13 @@ export default function Home() {
 
       setBatchStatus("生成完成，可继续编辑 YAML 或查看分场预览。");
     } catch (error) {
+      if (isAbortError(error)) {
+        setBatchStatus("已停止生成。已生成的 YAML 会保留在编辑器中。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "流式转换请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
@@ -467,6 +580,7 @@ export default function Home() {
       return;
     }
 
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setYamlText("");
@@ -479,43 +593,58 @@ export default function Home() {
       for (const batch of batches) {
         setBatchStatus(`正在分批生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}。适合章节很多、一次生成容易超时的文本。`);
 
-        const response = await fetch("/api/convert", {
+        const response = await fetch("/api/convert/stream", {
           method: "POST",
           headers: {
             "Content-Type": "application/json"
           },
+          signal: controller.signal,
           body: JSON.stringify({
             text: formatBatchText(batch.chapters),
             previousSummary: context?.previousSummary,
             knownCharacters: context?.knownCharacters
           })
         });
-        const data = parseConvertResponse(await response.text());
 
-        if (!response.ok || !data.yaml) {
-          const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
-          const retryHint = data.retryable ? "\n可以重试，或缩短当前批次文本后再生成。" : "";
+        if (!response.ok) {
+          const data = parseConvertResponse(await response.text());
           const detailText = data.detail ? `\n${data.detail}` : "";
-          setConvertError(`第 ${batch.index} 批生成失败：${data.error ?? "转换失败。"}${retryHint}${details}${detailText}`);
-          if (data.yaml) {
-            setYamlText([...yamlParts, data.yaml].join("\n---\n"));
-          }
+          setConvertError(`第 ${batch.index} 批生成失败：${data.error ?? "转换失败。"}${detailText}`);
           return;
         }
 
-        yamlParts.push(data.yaml);
-        setYamlText(yamlParts.join("\n---\n"));
-        setEditableDocument(data.document ?? null);
+        const completedYaml = yamlParts.join("\n---\n");
+        const streamedBatchYaml = await readStreamedYaml(response, (nextText) => {
+          setEditableDocument(null);
+          setYamlText(completedYaml ? `${completedYaml}\n---\n${nextText}` : nextText);
+        });
+        const validation = parseScreenplayYaml(streamedBatchYaml);
 
-        if (data.document) {
-          context = buildContextFromDocument(data.document);
+        if (!validation.ok) {
+          setConvertError(`第 ${batch.index} 批生成的 YAML 未通过校验：\n${validation.errors.join("\n")}`);
+          return;
         }
+
+        const batchDocument = remapDocumentChapterIds(validation.data, batch.chapters);
+        const batchYaml = stringifyScreenplayYaml(batchDocument);
+
+        yamlParts.push(batchYaml);
+        setYamlText(yamlParts.join("\n---\n"));
+        setPreviewDocumentIndex(yamlParts.length - 1);
+        setEditableDocument(batchDocument);
+        context = buildContextFromDocument(batchDocument);
       }
 
       setBatchStatus(`已完成 ${batches.length} 个批次。分场预览显示最后一批，YAML 编辑器保留全部批次。`);
     } catch (error) {
+      if (isAbortError(error)) {
+        setYamlText(yamlParts.join("\n---\n"));
+        setBatchStatus("已停止分批生成。已完成的批次会保留，当前未完成批次会丢弃；如已有完整批次，可点击继续生成新增章节接着处理剩余章节。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "分批转换请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
@@ -528,7 +657,7 @@ export default function Home() {
 
   async function continueFromExistingYaml() {
     const baseDocument = previewDocument ?? editableDocument;
-    const coveredChapterIds = getCoveredChapterIds(baseDocument);
+    const coveredChapterIds = getCoveredChapterIdsFromYaml(yamlText);
     const remainingChapters = chapters.filter((chapter) => !coveredChapterIds.has(chapter.id));
 
     if (!baseDocument || !yamlText.trim()) {
@@ -541,44 +670,66 @@ export default function Home() {
       return;
     }
 
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setBatchStatus(`正在继续生成 ${remainingChapters.length} 个新增章节，并保留已有 YAML。`);
 
     try {
-      const response = await fetch("/api/convert", {
+      const response = await fetch("/api/convert/stream", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
+        signal: controller.signal,
         body: JSON.stringify({
           text: formatBatchText(remainingChapters),
           ...buildContextFromDocument(baseDocument)
         })
       });
-      const data = parseConvertResponse(await response.text());
 
-      if (!response.ok || !data.yaml) {
-        const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
+      if (!response.ok) {
+        const data = parseConvertResponse(await response.text());
         const detailText = data.detail ? `\n${data.detail}` : "";
-        setConvertError(`${data.error ?? "继续生成失败。"}${details}${detailText}`);
+        setConvertError(`${data.error ?? "继续生成失败。"}${detailText}`);
         return;
       }
 
-      const nextYaml = data.yaml;
-      setYamlText((currentYaml) => `${currentYaml.trim()}\n---\n${nextYaml.trim()}`);
-      setEditableDocument(data.document ?? null);
+      const baseYaml = yamlText.trim();
+      const nextYaml = await readStreamedYaml(response, (nextText) => {
+        setEditableDocument(null);
+        setYamlText(`${baseYaml}\n---\n${nextText}`);
+      });
+      const validation = parseScreenplayYaml(nextYaml);
+
+      if (!validation.ok) {
+        setConvertError(`新增章节生成的 YAML 未通过校验：\n${validation.errors.join("\n")}`);
+        return;
+      }
+
+      const nextDocument = remapDocumentChapterIds(validation.data, remainingChapters);
+      const nextDocumentYaml = stringifyScreenplayYaml(nextDocument);
+
+      setYamlText(`${baseYaml}\n---\n${nextDocumentYaml.trim()}`);
+      setPreviewDocumentIndex(getYamlDocuments(`${baseYaml}\n---\n${nextDocumentYaml.trim()}`).length - 1);
+      setEditableDocument(nextDocument);
       setBatchStatus("新增章节已追加到 YAML 编辑器末尾。分场预览显示最新追加部分。");
     } catch (error) {
+      if (isAbortError(error)) {
+        setYamlText(yamlText);
+        setBatchStatus("已停止继续生成。已有 YAML 会保留，当前未完成的新增章节结果会丢弃。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "继续生成请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
 
   function updateYamlFromPreview(document: ScreenplayDocument) {
     setEditableDocument(document);
-    setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document)));
+    setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document), previewDocumentIndex));
   }
 
   async function refineText(input: {
@@ -591,6 +742,9 @@ export default function Home() {
   }) {
     setRefiningKey(input.key);
     setRefinementError("");
+    setRefinementStatus(
+      input.task === "tighten_summary" ? "正在优化摘要..." : input.task === "polish_dialogue" ? "正在润色对白..." : "正在扩写细节..."
+    );
 
     try {
       const response = await fetch("/api/refine", {
@@ -610,13 +764,24 @@ export default function Home() {
       if (!response.ok || !data.text) {
         const detailText = data.detail ? `\n${data.detail}` : "";
         setRefinementError(`${data.error ?? "AI 润色失败。"}${detailText}`);
+        setRefinementStatus("");
         return;
       }
 
       const nextText = input.task === "expand_action" ? `${input.text.trim()}\n${data.text.trim()}` : data.text;
       input.apply(nextText);
+      setRefinementStatus(
+        data.text.trim() === input.text.trim()
+          ? "AI 返回内容与原文接近，已保留当前文本。"
+          : input.task === "tighten_summary"
+            ? "摘要已优化，并同步到 YAML。"
+            : input.task === "polish_dialogue"
+              ? "对白已润色，并同步到 YAML。"
+              : "扩写内容已追加，并同步到 YAML。"
+      );
     } catch (error) {
       setRefinementError(error instanceof Error ? error.message : "AI 润色请求失败。");
+      setRefinementStatus("");
     } finally {
       setRefiningKey("");
     }
@@ -668,6 +833,11 @@ export default function Home() {
             <button className="primary-button" type="button" onClick={convertToYamlStreaming} disabled={Boolean(validationMessage) || isConverting}>
               {isConverting ? "生成中..." : "生成剧本 YAML"}
             </button>
+            {isConverting ? (
+              <button className="danger-button" type="button" onClick={stopGeneration}>
+                停止生成
+              </button>
+            ) : null}
             <button
               className="secondary-button"
               type="button"
@@ -681,7 +851,7 @@ export default function Home() {
             </button>
           </div>
           <p className="helper-text">
-            1 章也可以直接生成剧本 YAML；章节很多或一次生成容易超时时，使用“长文本分批生成”；已有 YAML 后追加新章节，使用“继续生成新增章节”。
+            1 章也可以直接生成剧本 YAML；章节很多时使用“长文本分批生成”。如果单章超过约 {MAX_BATCH_CHARS.toLocaleString()} 字，建议先拆成小节再生成。
           </p>
 
           <textarea
@@ -709,6 +879,11 @@ export default function Home() {
 
           {fileError ? <p className="message error">{fileError}</p> : null}
           {validationMessage ? <p className="message error">{validationMessage}</p> : null}
+          {oversizedChapters.length > 0 ? (
+            <p className="message warning">
+              检测到单章超过约 {MAX_BATCH_CHARS.toLocaleString()} 字：{oversizedChapters.map((chapter) => chapter.title).join("、")}。长文本分批只能按章节切分，建议先把这些章节拆成更小的小节。
+            </p>
+          ) : null}
           {batchStatus ? <p className="message info">{batchStatus}</p> : null}
           {convertError ? <p className="message error whitespace">{convertError}</p> : null}
         </div>
@@ -766,6 +941,24 @@ export default function Home() {
           <p className="helper-text">
             “AI优化摘要”和“AI润色对白”会替换当前字段；“AI扩写追加”会保留原文，并把扩写内容追加在后面。
           </p>
+          {refinementStatus ? <p className="message info">{refinementStatus}</p> : null}
+          {yamlDocuments.length > 1 ? (
+            <div className="preview-switcher" aria-label="选择预览批次">
+              {yamlDocuments.map((_, index) => (
+                <button
+                  className={index === previewDocumentIndex ? "secondary-button active" : "secondary-button"}
+                  key={`preview-doc-${index}`}
+                  type="button"
+                  onClick={() => {
+                    setEditableDocument(null);
+                    setPreviewDocumentIndex(index);
+                  }}
+                >
+                  第 {index + 1} 批
+                </button>
+              ))}
+            </div>
+          ) : null}
           {refinementError ? <p className="message error whitespace">{refinementError}</p> : null}
           <ScreenplayPreview
             document={visibleDocument}

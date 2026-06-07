@@ -120,7 +120,8 @@ h1 {
 
 .file-button,
 .secondary-button,
-.primary-button {
+.primary-button,
+.danger-button {
   min-height: 38px;
   border: 0;
   border-radius: 6px;
@@ -147,14 +148,26 @@ h1 {
   cursor: pointer;
 }
 
+.secondary-button.active {
+  background: #d7e8e4;
+  color: var(--accent);
+}
+
 .primary-button {
   background: var(--accent);
   color: #ffffff;
   cursor: pointer;
 }
 
+.danger-button {
+  background: #9a3f28;
+  color: #ffffff;
+  cursor: pointer;
+}
+
 .secondary-button:disabled,
 .primary-button:disabled,
+.danger-button:disabled,
 .mini-button:disabled {
   cursor: not-allowed;
   opacity: 0.56;
@@ -169,6 +182,13 @@ h1 {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.preview-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 textarea {
@@ -247,6 +267,12 @@ select {
   border: 1px solid #bad5d0;
   background: #eef8f5;
   color: #155c54;
+}
+
+.message.warning {
+  border: 1px solid #e3cf8f;
+  background: #fff8dc;
+  color: #79540f;
 }
 
 .message.whitespace {

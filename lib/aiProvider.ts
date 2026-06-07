@@ -155,6 +155,20 @@ function parseJson<T>(text: string): T | null {
   }
 }
 
+function describeInvalidJsonResponse(text: string) {
+  const trimmed = text.trim();
+
+  if (!trimmed) {
+    return "API 返回内容为空，常见原因是上游连接中断、请求超时或单批文本过长。请使用长文本分批生成，或减少单批章节内容。";
+  }
+
+  const preview = trimmed.slice(0, 900);
+  const looksLikeHtml = /^<!doctype html|^<html|<\/html>/i.test(trimmed);
+  const reason = looksLikeHtml ? "API 返回了 HTML 错误页，而不是 JSON。" : "API 返回内容不是合法 JSON。";
+
+  return `${reason}\n响应片段：${preview}`;
+}
+
 async function fetchWithTimeout(url: string, init: RequestInit) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), getAiTimeoutMs());
@@ -194,7 +208,7 @@ function buildRefinementPrompt(input: {
     tighten_summary: "优化本场摘要，让它更清晰、简洁、适合作为剧本场景说明。"
   }[input.task];
 
-  return `你是中文剧本改编助手。请只返回改写后的纯文本，不要解释，不要使用 Markdown，不要输出 YAML。
+  return `你是中文剧本改编助手。请只返回改写后的纯文本，不要解释，不要使用 Markdown，不要输出 YAML。即使原文已经可用，也请给出不同措辞的改写版本，让作者能明显看到变化。
 
 任务：${taskText}
 ${input.characterName ? `人物：${input.characterName}\n` : ""}${input.sceneSummary ? `场景摘要：${input.sceneSummary}\n` : ""}
@@ -312,7 +326,7 @@ export async function generateScreenplayYaml(
         ok: false,
         status: 502,
         error: "DeepSeek API 返回了无法解析的响应，请重试。",
-        detail: responseText
+        detail: describeInvalidJsonResponse(responseText)
       };
     }
 
@@ -364,7 +378,7 @@ export async function generateScreenplayYaml(
       ok: false,
       status: 502,
       error: "OpenAI API 返回了无法解析的响应，请重试。",
-      detail: responseText
+      detail: describeInvalidJsonResponse(responseText)
     };
   }
 
@@ -533,7 +547,7 @@ export async function refineScreenplayText(input: {
         ok: false,
         status: 502,
         error: "DeepSeek API 返回了无法解析的润色响应，请重试。",
-        detail: responseText
+        detail: describeInvalidJsonResponse(responseText)
       };
     }
 
@@ -584,7 +598,7 @@ export async function refineScreenplayText(input: {
       ok: false,
       status: 502,
       error: "OpenAI API 返回了无法解析的润色响应，请重试。",
-      detail: responseText
+      detail: describeInvalidJsonResponse(responseText)
     };
   }
 
