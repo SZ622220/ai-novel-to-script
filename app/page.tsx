@@ -226,25 +226,27 @@ function getCoveredChapterIdsFromYaml(text: string) {
 }
 
 function getPreviewYaml(text: string) {
-  const docs = text
-    .split(/\n---\n/g)
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const docs = getYamlDocuments(text);
 
   return docs[docs.length - 1] ?? "";
 }
 
-function replacePreviewYaml(text: string, nextYaml: string) {
-  const docs = text
+function getYamlDocuments(text: string) {
+  return text
     .split(/\n---\n/g)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function replacePreviewYaml(text: string, nextYaml: string, documentIndex?: number) {
+  const docs = getYamlDocuments(text);
 
   if (docs.length === 0) {
     return nextYaml;
   }
 
-  docs[docs.length - 1] = nextYaml.trim();
+  const targetIndex = documentIndex ?? docs.length - 1;
+  docs[targetIndex] = nextYaml.trim();
   return docs.join("\n---\n");
 }
 
@@ -436,12 +438,15 @@ export default function Home() {
   const [refiningKey, setRefiningKey] = useState("");
   const [refinementError, setRefinementError] = useState("");
   const [editableDocument, setEditableDocument] = useState<ScreenplayDocument | null>(null);
+  const [previewDocumentIndex, setPreviewDocumentIndex] = useState(0);
   const [batchStatus, setBatchStatus] = useState("");
   const [copyLabel, setCopyLabel] = useState("复制 YAML");
 
   const chapters = useMemo(() => splitNovelIntoChapters(text), [text]);
   const validationMessage = getChapterValidationMessage(chapters);
-  const previewYaml = useMemo(() => getPreviewYaml(yamlText), [yamlText]);
+  const oversizedChapters = chapters.filter((chapter) => getChapterLength(chapter) > MAX_BATCH_CHARS);
+  const yamlDocuments = useMemo(() => getYamlDocuments(yamlText), [yamlText]);
+  const previewYaml = yamlDocuments[previewDocumentIndex] ?? getPreviewYaml(yamlText);
   const parsedYaml = useMemo(() => (previewYaml.trim() ? parseScreenplayYaml(previewYaml) : null), [previewYaml]);
   const previewDocument = parsedYaml?.ok ? parsedYaml.data : null;
   const visibleDocument = previewDocument ?? editableDocument;
@@ -509,6 +514,7 @@ export default function Home() {
       }
 
       setYamlText(data.yaml ?? "");
+      setPreviewDocumentIndex(0);
       setEditableDocument(data.document ?? null);
     } catch (error) {
       setConvertError(error instanceof Error ? error.message : "转换请求失败。");
@@ -544,6 +550,7 @@ export default function Home() {
 
       const streamedYaml = await readStreamedYaml(response, (nextText) => {
         setEditableDocument(null);
+        setPreviewDocumentIndex(0);
         setYamlText(nextText);
       });
       if (!streamedYaml.trim()) {
@@ -622,6 +629,7 @@ export default function Home() {
 
         yamlParts.push(batchYaml);
         setYamlText(yamlParts.join("\n---\n"));
+        setPreviewDocumentIndex(yamlParts.length - 1);
         setEditableDocument(batchDocument);
         context = buildContextFromDocument(batchDocument);
       }
@@ -702,6 +710,7 @@ export default function Home() {
       const nextDocumentYaml = stringifyScreenplayYaml(nextDocument);
 
       setYamlText(`${baseYaml}\n---\n${nextDocumentYaml.trim()}`);
+      setPreviewDocumentIndex(getYamlDocuments(`${baseYaml}\n---\n${nextDocumentYaml.trim()}`).length - 1);
       setEditableDocument(nextDocument);
       setBatchStatus("新增章节已追加到 YAML 编辑器末尾。分场预览显示最新追加部分。");
     } catch (error) {
@@ -719,7 +728,7 @@ export default function Home() {
 
   function updateYamlFromPreview(document: ScreenplayDocument) {
     setEditableDocument(document);
-    setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document)));
+    setYamlText((currentYaml) => replacePreviewYaml(currentYaml, stringifyScreenplayYaml(document), previewDocumentIndex));
   }
 
   async function refineText(input: {
@@ -827,7 +836,7 @@ export default function Home() {
             </button>
           </div>
           <p className="helper-text">
-            1 章也可以直接生成剧本 YAML；章节很多、单章很长或一次生成容易超时时，使用“长文本分批生成”；生成中可随时停止，已有 YAML 会保留。
+            1 章也可以直接生成剧本 YAML；章节很多时使用“长文本分批生成”。如果单章超过约 {MAX_BATCH_CHARS.toLocaleString()} 字，建议先拆成小节再生成。
           </p>
 
           <textarea
@@ -855,6 +864,11 @@ export default function Home() {
 
           {fileError ? <p className="message error">{fileError}</p> : null}
           {validationMessage ? <p className="message error">{validationMessage}</p> : null}
+          {oversizedChapters.length > 0 ? (
+            <p className="message warning">
+              检测到单章超过约 {MAX_BATCH_CHARS.toLocaleString()} 字：{oversizedChapters.map((chapter) => chapter.title).join("、")}。长文本分批只能按章节切分，建议先把这些章节拆成更小的小节。
+            </p>
+          ) : null}
           {batchStatus ? <p className="message info">{batchStatus}</p> : null}
           {convertError ? <p className="message error whitespace">{convertError}</p> : null}
         </div>
@@ -912,6 +926,23 @@ export default function Home() {
           <p className="helper-text">
             “AI优化摘要”和“AI润色对白”会替换当前字段；“AI扩写追加”会保留原文，并把扩写内容追加在后面。
           </p>
+          {yamlDocuments.length > 1 ? (
+            <div className="preview-switcher" aria-label="选择预览批次">
+              {yamlDocuments.map((_, index) => (
+                <button
+                  className={index === previewDocumentIndex ? "secondary-button active" : "secondary-button"}
+                  key={`preview-doc-${index}`}
+                  type="button"
+                  onClick={() => {
+                    setEditableDocument(null);
+                    setPreviewDocumentIndex(index);
+                  }}
+                >
+                  第 {index + 1} 批
+                </button>
+              ))}
+            </div>
+          ) : null}
           {refinementError ? <p className="message error whitespace">{refinementError}</p> : null}
           <ScreenplayPreview
             document={visibleDocument}
