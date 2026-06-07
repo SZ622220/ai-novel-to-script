@@ -208,7 +208,7 @@ function buildRefinementPrompt(input: {
     tighten_summary: "优化本场摘要，让它更清晰、简洁、适合作为剧本场景说明。"
   }[input.task];
 
-  return `你是中文剧本改编助手。请只返回改写后的纯文本，不要解释，不要使用 Markdown，不要输出 YAML。
+  return `你是中文剧本改编助手。请只返回改写后的纯文本，不要解释，不要使用 Markdown，不要输出 YAML。即使原文已经可用，也请给出不同措辞的改写版本，让作者能明显看到变化。
 
 任务：${taskText}
 ${input.characterName ? `人物：${input.characterName}\n` : ""}${input.sceneSummary ? `场景摘要：${input.sceneSummary}\n` : ""}

@@ -437,6 +437,7 @@ export default function Home() {
   const [isConverting, setIsConverting] = useState(false);
   const [refiningKey, setRefiningKey] = useState("");
   const [refinementError, setRefinementError] = useState("");
+  const [refinementStatus, setRefinementStatus] = useState("");
   const [editableDocument, setEditableDocument] = useState<ScreenplayDocument | null>(null);
   const [previewDocumentIndex, setPreviewDocumentIndex] = useState(0);
   const [batchStatus, setBatchStatus] = useState("");
@@ -741,6 +742,9 @@ export default function Home() {
   }) {
     setRefiningKey(input.key);
     setRefinementError("");
+    setRefinementStatus(
+      input.task === "tighten_summary" ? "正在优化摘要..." : input.task === "polish_dialogue" ? "正在润色对白..." : "正在扩写细节..."
+    );
 
     try {
       const response = await fetch("/api/refine", {
@@ -760,13 +764,24 @@ export default function Home() {
       if (!response.ok || !data.text) {
         const detailText = data.detail ? `\n${data.detail}` : "";
         setRefinementError(`${data.error ?? "AI 润色失败。"}${detailText}`);
+        setRefinementStatus("");
         return;
       }
 
       const nextText = input.task === "expand_action" ? `${input.text.trim()}\n${data.text.trim()}` : data.text;
       input.apply(nextText);
+      setRefinementStatus(
+        data.text.trim() === input.text.trim()
+          ? "AI 返回内容与原文接近，已保留当前文本。"
+          : input.task === "tighten_summary"
+            ? "摘要已优化，并同步到 YAML。"
+            : input.task === "polish_dialogue"
+              ? "对白已润色，并同步到 YAML。"
+              : "扩写内容已追加，并同步到 YAML。"
+      );
     } catch (error) {
       setRefinementError(error instanceof Error ? error.message : "AI 润色请求失败。");
+      setRefinementStatus("");
     } finally {
       setRefiningKey("");
     }
@@ -926,6 +941,7 @@ export default function Home() {
           <p className="helper-text">
             “AI优化摘要”和“AI润色对白”会替换当前字段；“AI扩写追加”会保留原文，并把扩写内容追加在后面。
           </p>
+          {refinementStatus ? <p className="message info">{refinementStatus}</p> : null}
           {yamlDocuments.length > 1 ? (
             <div className="preview-switcher" aria-label="选择预览批次">
               {yamlDocuments.map((_, index) => (
