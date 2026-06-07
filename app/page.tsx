@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getChapterValidationMessage, splitNovelIntoChapters } from "@/lib/chapters";
 import type { HeadingTime, ScreenplayDocument } from "@/lib/types";
 import { parseScreenplayYaml, stringifyScreenplayYaml } from "@/lib/yaml";
@@ -35,6 +35,9 @@ type ChapterBatch = {
   index: number;
   chapters: ReturnType<typeof splitNovelIntoChapters>;
 };
+
+const MAX_BATCH_CHAPTERS = 3;
+const MAX_BATCH_CHARS = 8500;
 
 function beatLabel(type: string) {
   return {
@@ -79,6 +82,10 @@ function parseRefinementResponse(text: string): RefinementResponse {
   }
 }
 
+function isAbortError(error: unknown) {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 async function readStreamedYaml(response: Response, onUpdate: (text: string) => void) {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -107,24 +114,45 @@ async function readStreamedYaml(response: Response, onUpdate: (text: string) => 
   return fullText;
 }
 
-function createChapterBatches(chapters: ReturnType<typeof splitNovelIntoChapters>, batchSize = 3): ChapterBatch[] {
-  const batches: ChapterBatch[] = [];
+function getChapterLength(chapter: ReturnType<typeof splitNovelIntoChapters>[number]) {
+  return chapter.title.length + chapter.content.length;
+}
 
-  for (let index = 0; index < chapters.length; index += batchSize) {
+function createChapterBatches(
+  chapters: ReturnType<typeof splitNovelIntoChapters>,
+  batchSize = MAX_BATCH_CHAPTERS,
+  maxBatchChars = MAX_BATCH_CHARS
+): ChapterBatch[] {
+  const batches: ChapterBatch[] = [];
+  let currentBatch: ReturnType<typeof splitNovelIntoChapters> = [];
+  let currentLength = 0;
+
+  chapters.forEach((chapter) => {
+    const chapterLength = getChapterLength(chapter);
+    const wouldExceedCount = currentBatch.length >= batchSize;
+    const wouldExceedChars = currentBatch.length > 0 && currentLength + chapterLength > maxBatchChars;
+
+    if (wouldExceedCount || wouldExceedChars) {
+      batches.push({
+        index: batches.length + 1,
+        chapters: currentBatch
+      });
+      currentBatch = [];
+      currentLength = 0;
+    }
+
+    currentBatch.push(chapter);
+    currentLength += chapterLength;
+  });
+
+  if (currentBatch.length > 0) {
     batches.push({
       index: batches.length + 1,
-      chapters: chapters.slice(index, index + batchSize)
+      chapters: currentBatch
     });
   }
 
-  const last = batches[batches.length - 1];
-  const previous = batches[batches.length - 2];
-  if (last && previous && last.chapters.length < 3) {
-    previous.chapters = [...previous.chapters, ...last.chapters];
-    batches.pop();
-  }
-
-  return batches;
+  return batches.map((batch, index) => ({ ...batch, index: index + 1 }));
 }
 
 function formatBatchText(chapters: ReturnType<typeof splitNovelIntoChapters>) {
@@ -350,6 +378,7 @@ function ScreenplayPreview({
 }
 
 export default function Home() {
+  const activeRequestRef = useRef<AbortController | null>(null);
   const [text, setText] = useState(SAMPLE_TEXT);
   const [fileError, setFileError] = useState("");
   const [yamlText, setYamlText] = useState("");
@@ -368,6 +397,26 @@ export default function Home() {
   const previewDocument = parsedYaml?.ok ? parsedYaml.data : null;
   const visibleDocument = previewDocument ?? editableDocument;
   const yamlErrors = parsedYaml && !parsedYaml.ok && !editableDocument ? parsedYaml.errors : [];
+
+  function startGenerationRequest() {
+    activeRequestRef.current?.abort();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+    return controller;
+  }
+
+  function finishGenerationRequest(controller: AbortController) {
+    if (activeRequestRef.current === controller) {
+      activeRequestRef.current = null;
+    }
+  }
+
+  function stopGeneration() {
+    activeRequestRef.current?.abort();
+    activeRequestRef.current = null;
+    setIsConverting(false);
+    setBatchStatus("已停止生成。已生成的 YAML 会保留在编辑器中。");
+  }
 
   async function handleFile(file: File | null) {
     if (!file) {
@@ -420,6 +469,7 @@ export default function Home() {
 }
 
   async function convertToYamlStreaming() {
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setBatchStatus("正在生成剧本 YAML，模型输出会实时写入编辑器。");
@@ -432,6 +482,7 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json"
         },
+        signal: controller.signal,
         body: JSON.stringify({ text })
       });
 
@@ -453,8 +504,13 @@ export default function Home() {
 
       setBatchStatus("生成完成，可继续编辑 YAML 或查看分场预览。");
     } catch (error) {
+      if (isAbortError(error)) {
+        setBatchStatus("已停止生成。已生成的 YAML 会保留在编辑器中。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "流式转换请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
@@ -467,6 +523,7 @@ export default function Home() {
       return;
     }
 
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setYamlText("");
@@ -484,6 +541,7 @@ export default function Home() {
           headers: {
             "Content-Type": "application/json"
           },
+          signal: controller.signal,
           body: JSON.stringify({
             text: formatBatchText(batch.chapters),
             previousSummary: context?.previousSummary,
@@ -514,8 +572,13 @@ export default function Home() {
 
       setBatchStatus(`已完成 ${batches.length} 个批次。分场预览显示最后一批，YAML 编辑器保留全部批次。`);
     } catch (error) {
+      if (isAbortError(error)) {
+        setBatchStatus("已停止分批生成。已完成的批次会保留在 YAML 编辑器中。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "分批转换请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
@@ -541,6 +604,7 @@ export default function Home() {
       return;
     }
 
+    const controller = startGenerationRequest();
     setIsConverting(true);
     setConvertError("");
     setBatchStatus(`正在继续生成 ${remainingChapters.length} 个新增章节，并保留已有 YAML。`);
@@ -551,6 +615,7 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json"
         },
+        signal: controller.signal,
         body: JSON.stringify({
           text: formatBatchText(remainingChapters),
           ...buildContextFromDocument(baseDocument)
@@ -570,8 +635,13 @@ export default function Home() {
       setEditableDocument(data.document ?? null);
       setBatchStatus("新增章节已追加到 YAML 编辑器末尾。分场预览显示最新追加部分。");
     } catch (error) {
+      if (isAbortError(error)) {
+        setBatchStatus("已停止继续生成。已有 YAML 会保留在编辑器中。");
+        return;
+      }
       setConvertError(error instanceof Error ? error.message : "继续生成请求失败。");
     } finally {
+      finishGenerationRequest(controller);
       setIsConverting(false);
     }
   }
@@ -668,6 +738,11 @@ export default function Home() {
             <button className="primary-button" type="button" onClick={convertToYamlStreaming} disabled={Boolean(validationMessage) || isConverting}>
               {isConverting ? "生成中..." : "生成剧本 YAML"}
             </button>
+            {isConverting ? (
+              <button className="danger-button" type="button" onClick={stopGeneration}>
+                停止生成
+              </button>
+            ) : null}
             <button
               className="secondary-button"
               type="button"
@@ -681,7 +756,7 @@ export default function Home() {
             </button>
           </div>
           <p className="helper-text">
-            1 章也可以直接生成剧本 YAML；章节很多或一次生成容易超时时，使用“长文本分批生成”；已有 YAML 后追加新章节，使用“继续生成新增章节”。
+            1 章也可以直接生成剧本 YAML；章节很多、单章很长或一次生成容易超时时，使用“长文本分批生成”；生成中可随时停止，已有 YAML 会保留。
           </p>
 
           <textarea

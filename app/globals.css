@@ -120,7 +120,8 @@ h1 {
 
 .file-button,
 .secondary-button,
-.primary-button {
+.primary-button,
+.danger-button {
   min-height: 38px;
   border: 0;
   border-radius: 6px;
@@ -153,8 +154,15 @@ h1 {
   cursor: pointer;
 }
 
+.danger-button {
+  background: #9a3f28;
+  color: #ffffff;
+  cursor: pointer;
+}
+
 .secondary-button:disabled,
 .primary-button:disabled,
+.danger-button:disabled,
 .mini-button:disabled {
   cursor: not-allowed;
   opacity: 0.56;

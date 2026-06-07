@@ -155,6 +155,20 @@ function parseJson<T>(text: string): T | null {
   }
 }
 
+function describeInvalidJsonResponse(text: string) {
+  const trimmed = text.trim();
+
+  if (!trimmed) {
+    return "API 返回内容为空，常见原因是上游连接中断、请求超时或单批文本过长。请使用长文本分批生成，或减少单批章节内容。";
+  }
+
+  const preview = trimmed.slice(0, 900);
+  const looksLikeHtml = /^<!doctype html|^<html|<\/html>/i.test(trimmed);
+  const reason = looksLikeHtml ? "API 返回了 HTML 错误页，而不是 JSON。" : "API 返回内容不是合法 JSON。";
+
+  return `${reason}\n响应片段：${preview}`;
+}
+
 async function fetchWithTimeout(url: string, init: RequestInit) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), getAiTimeoutMs());
@@ -312,7 +326,7 @@ export async function generateScreenplayYaml(
         ok: false,
         status: 502,
         error: "DeepSeek API 返回了无法解析的响应，请重试。",
-        detail: responseText
+        detail: describeInvalidJsonResponse(responseText)
       };
     }
 
@@ -364,7 +378,7 @@ export async function generateScreenplayYaml(
       ok: false,
       status: 502,
       error: "OpenAI API 返回了无法解析的响应，请重试。",
-      detail: responseText
+      detail: describeInvalidJsonResponse(responseText)
     };
   }
 
@@ -533,7 +547,7 @@ export async function refineScreenplayText(input: {
         ok: false,
         status: 502,
         error: "DeepSeek API 返回了无法解析的润色响应，请重试。",
-        detail: responseText
+        detail: describeInvalidJsonResponse(responseText)
       };
     }
 
@@ -584,7 +598,7 @@ export async function refineScreenplayText(input: {
       ok: false,
       status: 502,
       error: "OpenAI API 返回了无法解析的润色响应，请重试。",
-      detail: responseText
+      detail: describeInvalidJsonResponse(responseText)
     };
   }
 
