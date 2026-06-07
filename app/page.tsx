@@ -168,12 +168,61 @@ function buildContextFromDocument(document: ScreenplayDocument) {
   };
 }
 
+function remapDocumentChapterIds(
+  document: ScreenplayDocument,
+  chapters: ReturnType<typeof splitNovelIntoChapters>
+) {
+  const nextDocument = structuredClone(document);
+  const idMap = new Map<string, string>();
+
+  nextDocument.source.chapter_count = chapters.length;
+  nextDocument.source.chapters = nextDocument.source.chapters.map((sourceChapter, index) => {
+    const originalChapter = chapters[index];
+    if (!originalChapter) {
+      return sourceChapter;
+    }
+
+    idMap.set(sourceChapter.id, originalChapter.id);
+    return {
+      id: originalChapter.id,
+      title: originalChapter.title
+    };
+  });
+
+  nextDocument.screenplay.acts.forEach((act) => {
+    act.scenes.forEach((scene) => {
+      scene.source_chapter_ids = scene.source_chapter_ids.map((id) => idMap.get(id) ?? id);
+    });
+  });
+
+  return nextDocument;
+}
+
 function getCoveredChapterIds(document: ScreenplayDocument | null) {
   if (!document) {
     return new Set<string>();
   }
 
   return new Set(document.screenplay.acts.flatMap((act) => act.scenes.flatMap((scene) => scene.source_chapter_ids)));
+}
+
+function getCoveredChapterIdsFromYaml(text: string) {
+  const coveredIds = new Set<string>();
+  const docs = text
+    .split(/\n---\n/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  docs.forEach((docText) => {
+    const parsed = parseScreenplayYaml(docText);
+    if (!parsed.ok) {
+      return;
+    }
+
+    getCoveredChapterIds(parsed.data).forEach((id) => coveredIds.add(id));
+  });
+
+  return coveredIds;
 }
 
 function getPreviewYaml(text: string) {
@@ -536,7 +585,7 @@ export default function Home() {
       for (const batch of batches) {
         setBatchStatus(`正在分批生成第 ${batch.index}/${batches.length} 批：${batch.chapters.map((chapter) => chapter.title).join("、")}。适合章节很多、一次生成容易超时的文本。`);
 
-        const response = await fetch("/api/convert", {
+        const response = await fetch("/api/convert/stream", {
           method: "POST",
           headers: {
             "Content-Type": "application/json"
@@ -548,32 +597,40 @@ export default function Home() {
             knownCharacters: context?.knownCharacters
           })
         });
-        const data = parseConvertResponse(await response.text());
 
-        if (!response.ok || !data.yaml) {
-          const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
-          const retryHint = data.retryable ? "\n可以重试，或缩短当前批次文本后再生成。" : "";
+        if (!response.ok) {
+          const data = parseConvertResponse(await response.text());
           const detailText = data.detail ? `\n${data.detail}` : "";
-          setConvertError(`第 ${batch.index} 批生成失败：${data.error ?? "转换失败。"}${retryHint}${details}${detailText}`);
-          if (data.yaml) {
-            setYamlText([...yamlParts, data.yaml].join("\n---\n"));
-          }
+          setConvertError(`第 ${batch.index} 批生成失败：${data.error ?? "转换失败。"}${detailText}`);
           return;
         }
 
-        yamlParts.push(data.yaml);
-        setYamlText(yamlParts.join("\n---\n"));
-        setEditableDocument(data.document ?? null);
+        const completedYaml = yamlParts.join("\n---\n");
+        const streamedBatchYaml = await readStreamedYaml(response, (nextText) => {
+          setEditableDocument(null);
+          setYamlText(completedYaml ? `${completedYaml}\n---\n${nextText}` : nextText);
+        });
+        const validation = parseScreenplayYaml(streamedBatchYaml);
 
-        if (data.document) {
-          context = buildContextFromDocument(data.document);
+        if (!validation.ok) {
+          setConvertError(`第 ${batch.index} 批生成的 YAML 未通过校验：\n${validation.errors.join("\n")}`);
+          return;
         }
+
+        const batchDocument = remapDocumentChapterIds(validation.data, batch.chapters);
+        const batchYaml = stringifyScreenplayYaml(batchDocument);
+
+        yamlParts.push(batchYaml);
+        setYamlText(yamlParts.join("\n---\n"));
+        setEditableDocument(batchDocument);
+        context = buildContextFromDocument(batchDocument);
       }
 
       setBatchStatus(`已完成 ${batches.length} 个批次。分场预览显示最后一批，YAML 编辑器保留全部批次。`);
     } catch (error) {
       if (isAbortError(error)) {
-        setBatchStatus("已停止分批生成。已完成的批次会保留在 YAML 编辑器中。");
+        setYamlText(yamlParts.join("\n---\n"));
+        setBatchStatus("已停止分批生成。已完成的批次会保留，当前未完成批次会丢弃；如已有完整批次，可点击继续生成新增章节接着处理剩余章节。");
         return;
       }
       setConvertError(error instanceof Error ? error.message : "分批转换请求失败。");
@@ -591,7 +648,7 @@ export default function Home() {
 
   async function continueFromExistingYaml() {
     const baseDocument = previewDocument ?? editableDocument;
-    const coveredChapterIds = getCoveredChapterIds(baseDocument);
+    const coveredChapterIds = getCoveredChapterIdsFromYaml(yamlText);
     const remainingChapters = chapters.filter((chapter) => !coveredChapterIds.has(chapter.id));
 
     if (!baseDocument || !yamlText.trim()) {
@@ -610,7 +667,7 @@ export default function Home() {
     setBatchStatus(`正在继续生成 ${remainingChapters.length} 个新增章节，并保留已有 YAML。`);
 
     try {
-      const response = await fetch("/api/convert", {
+      const response = await fetch("/api/convert/stream", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -621,22 +678,36 @@ export default function Home() {
           ...buildContextFromDocument(baseDocument)
         })
       });
-      const data = parseConvertResponse(await response.text());
 
-      if (!response.ok || !data.yaml) {
-        const details = data.validationErrors?.length ? `\n${data.validationErrors.join("\n")}` : "";
+      if (!response.ok) {
+        const data = parseConvertResponse(await response.text());
         const detailText = data.detail ? `\n${data.detail}` : "";
-        setConvertError(`${data.error ?? "继续生成失败。"}${details}${detailText}`);
+        setConvertError(`${data.error ?? "继续生成失败。"}${detailText}`);
         return;
       }
 
-      const nextYaml = data.yaml;
-      setYamlText((currentYaml) => `${currentYaml.trim()}\n---\n${nextYaml.trim()}`);
-      setEditableDocument(data.document ?? null);
+      const baseYaml = yamlText.trim();
+      const nextYaml = await readStreamedYaml(response, (nextText) => {
+        setEditableDocument(null);
+        setYamlText(`${baseYaml}\n---\n${nextText}`);
+      });
+      const validation = parseScreenplayYaml(nextYaml);
+
+      if (!validation.ok) {
+        setConvertError(`新增章节生成的 YAML 未通过校验：\n${validation.errors.join("\n")}`);
+        return;
+      }
+
+      const nextDocument = remapDocumentChapterIds(validation.data, remainingChapters);
+      const nextDocumentYaml = stringifyScreenplayYaml(nextDocument);
+
+      setYamlText(`${baseYaml}\n---\n${nextDocumentYaml.trim()}`);
+      setEditableDocument(nextDocument);
       setBatchStatus("新增章节已追加到 YAML 编辑器末尾。分场预览显示最新追加部分。");
     } catch (error) {
       if (isAbortError(error)) {
-        setBatchStatus("已停止继续生成。已有 YAML 会保留在编辑器中。");
+        setYamlText(yamlText);
+        setBatchStatus("已停止继续生成。已有 YAML 会保留，当前未完成的新增章节结果会丢弃。");
         return;
       }
       setConvertError(error instanceof Error ? error.message : "继续生成请求失败。");
