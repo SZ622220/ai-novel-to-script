@@ -119,6 +119,7 @@ h1 {
 }
 
 .file-button,
+.secondary-file-button,
 .secondary-button,
 .primary-button,
 .danger-button {
@@ -138,7 +139,16 @@ h1 {
   cursor: pointer;
 }
 
-.file-button input {
+.secondary-file-button {
+  display: inline-grid;
+  place-items: center;
+  background: #e8eceb;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.file-button input,
+.secondary-file-button input {
   display: none;
 }
 

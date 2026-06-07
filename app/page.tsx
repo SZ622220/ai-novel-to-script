@@ -474,7 +474,7 @@ export default function Home() {
     setBatchStatus("已停止生成。已生成的 YAML 会保留在编辑器中。");
   }
 
-  async function handleFile(file: File | null) {
+  async function handleFile(file: File | null, mode: "replace" | "append" = "replace") {
     if (!file) {
       return;
     }
@@ -484,7 +484,14 @@ export default function Home() {
       return;
     }
 
-    setText(await file.text());
+    const fileText = await file.text();
+    setText((currentText) => {
+      if (mode === "append" && currentText.trim()) {
+        return `${currentText.trimEnd()}\n\n${fileText.trimStart()}`;
+      }
+
+      return fileText;
+    });
     setFileError("");
     setIsDraggingTextFile(false);
   }
@@ -496,7 +503,7 @@ export default function Home() {
   async function handleTextDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setIsDraggingTextFile(false);
-    await handleFile(getDroppedFile(event));
+    await handleFile(getDroppedFile(event), "append");
   }
 
   async function convertToYaml() {
@@ -832,11 +839,25 @@ export default function Home() {
 
           <div className="input-actions">
             <label className="file-button">
-              上传 TXT
+              上传并替换
               <input
                 accept=".txt,text/plain"
                 type="file"
-                onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
+                onChange={(event) => {
+                  void handleFile(event.target.files?.[0] ?? null, "replace");
+                  event.currentTarget.value = "";
+                }}
+              />
+            </label>
+            <label className="secondary-file-button">
+              上传并追加
+              <input
+                accept=".txt,text/plain"
+                type="file"
+                onChange={(event) => {
+                  void handleFile(event.target.files?.[0] ?? null, "append");
+                  event.currentTarget.value = "";
+                }}
               />
             </label>
             <button className="secondary-button" type="button" onClick={() => setText(SAMPLE_TEXT)}>
@@ -883,10 +904,10 @@ export default function Home() {
               aria-label="小说文本"
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="请粘贴小说文本，也可以把 .txt 文件拖到这里。章节标题可使用：第一章、第1章、Chapter 1、1. 标题"
+              placeholder="请粘贴小说文本，也可以把 .txt 文件拖到这里追加。章节标题可使用：第一章、第1章、Chapter 1、1. 标题"
               rows={15}
             />
-            {isDraggingTextFile ? <div className="drop-hint">松开以上传 TXT 小说文本</div> : null}
+            {isDraggingTextFile ? <div className="drop-hint">松开以追加 TXT 小说文本</div> : null}
           </div>
 
           <div className="metrics" aria-label="章节统计">
