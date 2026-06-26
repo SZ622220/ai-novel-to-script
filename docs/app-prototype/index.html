@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 小说转剧本 App 原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #edf4f3;
+      color: #17252a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .stage {
+      width: 390px;
+      max-width: 100%;
+      height: 844px;
+      max-height: calc(100vh - 48px);
+      background: #f8fbfb;
+      border: 10px solid #16252b;
+      border-radius: 34px;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(25, 60, 66, 0.28);
+      position: relative;
+    }
+
+    .status {
+      height: 28px;
+      padding: 8px 20px 0;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #17333a;
+    }
+
+    .screen {
+      display: none;
+      height: calc(100% - 28px);
+      padding: 18px;
+      overflow-y: auto;
+      animation: enter 0.22s ease-out;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    @keyframes enter {
+      from {
+        opacity: 0;
+        transform: translateX(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    .screen.splash {
+      display: none;
+      height: calc(100% - 28px);
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 44px 18px 28px;
+      background: linear-gradient(160deg, #0b6970, #183a4a 52%, #101820);
+      color: #fff;
+    }
+
+    .screen.splash.active {
+      display: flex;
+    }
+
+    .brand-mark {
+      width: 74px;
+      height: 74px;
+      border-radius: 22px;
+      background: #a8fff0;
+      color: #0a4e55;
+      display: grid;
+      place-items: center;
+      font-size: 34px;
+      font-weight: 900;
+      box-shadow: 0 16px 42px rgba(0, 0, 0, 0.24);
+    }
+
+    .splash h1 {
+      margin: 22px 0 12px;
+      font-size: 34px;
+      line-height: 1.14;
+      letter-spacing: 0;
+    }
+
+    .splash p {
+      margin: 0;
+      color: rgba(255, 255, 255, 0.78);
+      line-height: 1.75;
+      font-size: 15px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border: 1px solid #d4e3e1;
+      background: #fff;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      color: #28535b;
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .title-block h2 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0;
+    }
+
+    .title-block p {
+      margin: 6px 0 0;
+      color: #607478;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .hero-panel {
+      padding: 18px;
+      background: #d8f8f3;
+      border: 1px solid #b9e4dc;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+
+    .hero-panel h3 {
+      margin: 0 0 10px;
+      font-size: 21px;
+      line-height: 1.32;
+    }
+
+    .hero-panel p,
+    .card p,
+    .notice,
+    .meta {
+      color: #617378;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid #d9e6e4;
+      border-radius: 8px;
+      padding: 14px;
+    }
+
+    .card strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 15px;
+    }
+
+    .card p {
+      margin: 0;
+    }
+
+    .primary,
+    .secondary {
+      width: 100%;
+      min-height: 46px;
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 15px;
+      margin-top: 10px;
+    }
+
+    .primary {
+      color: #fff;
+      background: #08747b;
+      box-shadow: 0 10px 24px rgba(8, 116, 123, 0.24);
+    }
+
+    .secondary {
+      color: #14525b;
+      background: #e7f5f2;
+      border: 1px solid #c8dfdb;
+    }
+
+    .textarea {
+      width: 100%;
+      min-height: 230px;
+      resize: none;
+      border: 1px solid #cbdcda;
+      border-radius: 8px;
+      background: #fff;
+      padding: 14px;
+      line-height: 1.7;
+      color: #23383d;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .upload {
+      border: 1.5px dashed #78aaa9;
+      border-radius: 8px;
+      background: #f2fbfa;
+      padding: 28px 16px;
+      text-align: center;
+      color: #2a6870;
+      margin: 14px 0;
+    }
+
+    .upload .big {
+      font-size: 36px;
+      margin-bottom: 10px;
+    }
+
+    .list {
+      display: grid;
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .list-item {
+      background: #fff;
+      border: 1px solid #d9e6e4;
+      border-radius: 8px;
+      padding: 13px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 0 9px;
+      background: #e0f4f1;
+      color: #17666d;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .progress {
+      height: 10px;
+      border-radius: 999px;
+      background: #dce9e7;
+      overflow: hidden;
+      margin: 16px 0 8px;
+    }
+
+    .progress span {
+      display: block;
+      width: 68%;
+      height: 100%;
+      border-radius: inherit;
+      background: #0b8f89;
+    }
+
+    pre {
+      margin: 0;
+      padding: 13px;
+      border-radius: 8px;
+      background: #102128;
+      color: #dffbf4;
+      font-size: 12px;
+      line-height: 1.55;
+      overflow: auto;
+      max-height: 390px;
+    }
+
+    .scene {
+      background: #fff;
+      border: 1px solid #d9e6e4;
+      border-left: 4px solid #0b8f89;
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .scene h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+
+    .beat {
+      padding: 10px;
+      border-radius: 8px;
+      background: #f0f7f6;
+      margin-top: 8px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      color: #385f65;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      min-height: 42px;
+      border: 1px solid #cbdcda;
+      border-radius: 8px;
+      background: #fff;
+      padding: 0 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .nav-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main class="stage" aria-label="AI 小说转剧本 App 原型">
+    <div class="status">
+      <span>9:41</span>
+      <span>5G 100%</span>
+    </div>
+
+    <section class="screen active splash" id="splash">
+      <div>
+        <div class="brand-mark">剧</div>
+        <h1>AI 小说<br />转剧本</h1>
+        <p>把小说章节快速整理为可编辑的结构化剧本初稿，适合短剧、网剧和广播剧改编。</p>
+      </div>
+      <button class="primary" onclick="go('home')">进入原型</button>
+    </section>
+
+    <section class="screen" id="home">
+      <div class="topbar">
+        <div class="title-block">
+          <h2>创作工作台</h2>
+          <p>从小说文本到分场剧本，一步步完成改编初稿。</p>
+        </div>
+        <button class="icon-btn" onclick="go('settings')" title="设置">⚙</button>
+      </div>
+
+      <div class="hero-panel">
+        <h3>让小说变成可继续打磨的剧本 YAML</h3>
+        <p>支持粘贴文本、TXT 上传、章节识别、AI 生成、分场预览、局部润色和导出。</p>
+        <button class="primary" onclick="go('input')">开始创建剧本</button>
+      </div>
+
+      <div class="grid">
+        <div class="card"><strong>章节识别</strong><p>自动拆分小说章节，显示数量和文本长度。</p></div>
+        <div class="card"><strong>流式生成</strong><p>生成时逐步显示结果，减少等待感。</p></div>
+        <div class="card"><strong>分场预览</strong><p>按场景查看人物、地点、动作和对白。</p></div>
+        <div class="card"><strong>AI 润色</strong><p>局部优化对白或追加动作细节。</p></div>
+      </div>
+    </section>
+
+    <section class="screen" id="input">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('home')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>小说输入</h2>
+          <p>粘贴小说全文，或上传 TXT 文档。</p>
+        </div>
+      </div>
+      <textarea class="textarea">第一章 青云杂役
+少年站在山门前，望着云雾深处的剑光。
+
+第二章 断崖寒剑
+风雪落下，他在断崖边拾起一柄旧剑。
+
+第三章 一杯温茶
+仙子递来温茶，也递来一场命运的考验。</textarea>
+      <button class="secondary" onclick="go('upload')">上传 TXT 文件</button>
+      <button class="primary" onclick="go('chapters')">识别章节</button>
+    </section>
+
+    <section class="screen" id="upload">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('input')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>TXT 上传</h2>
+          <p>支持替换当前文本，也支持追加新章节。</p>
+        </div>
+      </div>
+      <div class="upload">
+        <div class="big">TXT</div>
+        <strong>拖拽文件到此处</strong>
+        <p class="notice">仅展示原型效果，真实项目中会读取 TXT 文件内容。</p>
+      </div>
+      <div class="nav-row">
+        <button class="secondary" onclick="go('input')">上传并替换</button>
+        <button class="secondary" onclick="go('input')">上传并追加</button>
+      </div>
+      <button class="primary" onclick="go('chapters')">继续识别章节</button>
+    </section>
+
+    <section class="screen" id="chapters">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('input')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>章节识别</h2>
+          <p>已识别 3 章，共 1462 字。</p>
+        </div>
+      </div>
+      <div class="list">
+        <div class="list-item"><span>第1章 青云杂役</span><span class="tag">482 字</span></div>
+        <div class="list-item"><span>第2章 断崖寒剑</span><span class="tag">511 字</span></div>
+        <div class="list-item"><span>第3章 一杯温茶</span><span class="tag">469 字</span></div>
+      </div>
+      <p class="notice">章节较多时建议使用分批生成，避免长文本导致超时或上下文遗漏。</p>
+      <button class="primary" onclick="go('generate')">生成剧本 YAML</button>
+      <button class="secondary" onclick="go('generate')">长文本分批生成</button>
+    </section>
+
+    <section class="screen" id="generate">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('chapters')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>正在生成</h2>
+          <p>AI 正在把小说改写成结构化剧本。</p>
+        </div>
+      </div>
+      <div class="card">
+        <strong>生成进度</strong>
+        <div class="progress"><span></span></div>
+        <p>正在生成第 1 幕：建立人物与核心冲突...</p>
+      </div>
+      <pre>schema_version: "1.0"
+title: "青云杂役"
+screenplay:
+  acts:
+    - id: "act-1"
+      title: "第一幕"
+      scenes:
+        - id: "scene-001"
+          heading:
+            location: "青云山门"
+            time: "DAWN"</pre>
+      <button class="primary" onclick="go('yaml')">查看 YAML 剧本</button>
+      <button class="secondary" onclick="go('chapters')">停止生成</button>
+    </section>
+
+    <section class="screen" id="yaml">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('generate')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>YAML 预览</h2>
+          <p>结构化结果可复制、下载和继续编辑。</p>
+        </div>
+      </div>
+      <pre>schema_version: "1.0"
+title: "青云杂役"
+source:
+  type: "novel"
+  chapter_count: 3
+characters:
+  - id: "char-001"
+    name: "少年"
+    role: "protagonist"
+screenplay:
+  acts:
+    - id: "act-1"
+      scenes:
+        - id: "scene-001"
+          source_chapter_ids: ["chapter-1"]
+          summary: "少年初入山门"</pre>
+      <button class="primary" onclick="go('preview')">查看分场预览</button>
+      <button class="secondary" onclick="go('export')">复制 / 下载</button>
+    </section>
+
+    <section class="screen" id="preview">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('yaml')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>分场预览</h2>
+          <p>按场景检查剧情是否完整。</p>
+        </div>
+      </div>
+      <div class="scene">
+        <h3>场景 001：青云山门 · DAWN</h3>
+        <p class="meta">人物：少年、守门弟子</p>
+        <div class="beat"><strong>动作</strong><br />少年站在山门前，抬头望向云雾中的剑光。</div>
+        <div class="beat"><strong>对白</strong><br />少年：我一定要留在这里。</div>
+      </div>
+      <div class="scene">
+        <h3>场景 002：断崖 · NIGHT</h3>
+        <p class="meta">人物：少年、仙子</p>
+        <div class="beat"><strong>旁白</strong><br />寒风吹过，他第一次意识到命运并不温柔。</div>
+      </div>
+      <button class="primary" onclick="go('refine')">AI 润色当前场景</button>
+      <button class="secondary" onclick="go('export')">下载剧本</button>
+    </section>
+
+    <section class="screen" id="refine">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('preview')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>AI 润色</h2>
+          <p>只修改选中内容，保留原文并追加优化版本。</p>
+        </div>
+      </div>
+      <div class="field">
+        <label>润色对象</label>
+        <select>
+          <option>对白：我一定要留在这里。</option>
+          <option>动作：少年站在山门前...</option>
+          <option>场景摘要：少年初入山门</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>优化方向</label>
+        <input value="让对白更有情绪张力，但不要改变剧情含义" />
+      </div>
+      <div class="card">
+        <strong>优化结果</strong>
+        <p>原文保留：我一定要留在这里。<br />追加：哪怕只做一名杂役，我也要站到那片剑光之下。</p>
+      </div>
+      <button class="primary" onclick="go('preview')">应用到分场</button>
+      <button class="secondary" onclick="go('preview')">取消</button>
+    </section>
+
+    <section class="screen" id="export">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('preview')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>下载 / 导出</h2>
+          <p>保存结果，继续在其他工具中打磨。</p>
+        </div>
+      </div>
+      <div class="list">
+        <div class="list-item"><span>复制 YAML 到剪贴板</span><span class="tag">推荐</span></div>
+        <div class="list-item"><span>下载 screenplay.yaml</span><span class="tag">文件</span></div>
+        <div class="list-item"><span>导出分场摘要</span><span class="tag">文档</span></div>
+      </div>
+      <button class="primary" onclick="go('home')">完成并返回首页</button>
+      <button class="secondary" onclick="go('yaml')">返回 YAML</button>
+    </section>
+
+    <section class="screen" id="settings">
+      <div class="topbar">
+        <button class="icon-btn" onclick="go('home')" title="返回">‹</button>
+        <div class="title-block">
+          <h2>设置</h2>
+          <p>配置模型服务和生成偏好。</p>
+        </div>
+      </div>
+      <div class="field">
+        <label>AI 服务商</label>
+        <select>
+          <option>DeepSeek</option>
+          <option>OpenAI</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>模型名称</label>
+        <input value="deepseek-chat" />
+      </div>
+      <div class="field">
+        <label>API Key</label>
+        <input value="sk-••••••••••••••••" />
+      </div>
+      <div class="field">
+        <label>默认生成模式</label>
+        <select>
+          <option>流式生成</option>
+          <option>长文本分批生成</option>
+        </select>
+      </div>
+      <button class="primary" onclick="go('home')">保存设置</button>
+      <button class="secondary" onclick="go('home')">测试连接</button>
+    </section>
+  </main>
+
+  <script>
+    function go(id) {
+      document.querySelectorAll(".screen").forEach((screen) => {
+        screen.classList.remove("active");
+      });
+      document.getElementById(id).classList.add("active");
+    }
+  </script>
+</body>
+</html>
